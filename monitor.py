@@ -9,22 +9,53 @@ import akshare as ak
 import requests
 
 # ==============================================================================
-# 0. 【核心观察池配置】—— 每次生成战报强制追踪，绝不隐身
+# 0. 【两池战略配置区】—— 记录“为什么选它”与“何时晋升/证伪”，同步传承给 AI
 # ==============================================================================
-MY_WATCHLIST = [
-    ("半导体设备", "159558.SZ"),
-    ("储能电池",   "159566.SZ"),
-    ("电网设备",   "159326.SZ"),
-    ("纯创新药",   "159992.SZ"),
-    ("有色金属",   "512400.SS"),
-    ("细分化工",   "159870.SZ"),
-    ("中概互联",   "513050.SS"),
+ACTIVE_TIER1 = [
+    {
+        "name": "半导体材料设备",
+        "ticker": "159558.SZ",
+        "role": "TIER1",
+        "reason": "人民币内循环+美国芯片管制双托底；DeepSeek 2.0 触发 2.4 倍芯片产出×DUV多重曝光设备乘数；中微订单能见度80周、国家统计局存储涨价+40%。",
+        "trigger_exit": "清仓证伪开关：2027晶圆厂CAPEX下修 / 年报合同负债下滑 / 上游核心零部件断供卡交付 / 有效跌破20MA且RS20转负。"
+    }
+]
+
+TIER1_CANDIDATES = [
+    {
+        "name": "纯创新药",
+        "ticker": "159992.SZ",
+        "role": "CANDIDATE",
+        "reason": "AI for Science最大商业变现载体(首批AI原生药进三期临床)+中国千亿美元BD出海+2027.1医保商保双目录落地；与半导体设备近零相关，独立周期极佳。",
+        "trigger_exit": "晋升条件：L3放量+放量站稳50MA+RS20进前5+CXO地缘企稳；证伪：商保进院不及预期或核心三期失败。"
+    },
+    {
+        "name": "中概互联",
+        "ticker": "513050.SS",
+        "role": "CANDIDATE",
+        "reason": "10年1%极寒估值+1.5万亿现金回购底+AI云宿主(阿里云+34%/腾讯广告+20%)；当下CPI仍弱且无货币范式转移，仅作深水候补。",
+        "trigger_exit": "晋升条件(DeepSeek时刻)：2027.7前港股通人民币柜台落地 / Q4财报实锤外卖停火+CPI拐头 / 放量站稳50MA且HK=GRN。"
+    },
+    {
+        "name": "人形机器人",
+        "ticker": "159530.SZ",
+        "role": "CANDIDATE",
+        "reason": "2026-2027万台级工业量产1→10前夜，中国供应链掌握70%硬件降本命脉，L3增量牛市下弹性极强。",
+        "trigger_exit": "晋升与风控：⚠️与设备风险偏好高度同源，须校验60日相关性<0.70(若≥0.70则共享60%硬顶、仅可替换不可叠加扩仓)。"
+    },
+    {
+        "name": "影视院线",
+        "ticker": "516620.SS",
+        "role": "EVENT_SPEC",
+        "reason": "纯事件驱动奇兵(永不转正)：全年票房325亿退回15年极寒谷底 + 12.16《复联5》(预售破1.5亿)/12.31《沙丘3》/2027春节档《流浪地球3》接力。",
+        "trigger_exit": "投机条件：大盘必须切入L3增量水温(>P70) + 自身放量点火(VR≥1.35)；上限≤10%，买预期卖事实，首映前后果断撤退。"
+    }
 ]
 
 # ==============================================================================
 # 1. 界面配置与视觉主题
 # ==============================================================================
-st.set_page_config(page_title="GSMI v2.6 | 全球宏观与本土行业双核雷达", layout="wide")
+st.set_page_config(page_title="GSMI v3.0 | 上帝视角双核作战系统", layout="wide")
 
 st.markdown("""
     <style>
@@ -32,8 +63,9 @@ st.markdown("""
     div[data-testid="stMetricValue"] { font-size: 24px; font-weight: bold; color: #00ffcc; }
     .quadrant-box { padding: 12px; border-radius: 6px; border: 1px solid #333; background-color: #1a1c24; text-align: center; min-height: 60px; }
     .card-box { padding: 12px 15px; border-radius: 6px; border: 1px solid #2d313e; background-color: #151820; margin-bottom: 10px; }
+    .eco-box { padding: 11px 14px; border-radius: 6px; border: 1px solid #1f4e5f; background-color: #111923; margin-bottom: 10px; }
     .card-title { color: #9aa0a6; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-    .card-val { color: #ffffff; font-size: 21px; font-weight: bold; }
+    .card-val { color: #ffffff; font-size: 20px; font-weight: bold; }
     .card-sub { font-size: 12px; margin-top: 4px; color: #bbb; }
     </style>
     """, unsafe_allow_html=True)
@@ -60,18 +92,18 @@ if bj_now_global.weekday() < 5:
 else:
     cutoff_str = f"📅 北京时间 {bj_now_global.strftime('%Y-%m-%d %H:%M')} | 周末复盘模式"
 
-st.title("🏹 GSMI Dual-Core v2.6 | 全球宏观与本土行业双核雷达")
+st.title("🏹 GSMI Dual-Core v3.0 | 上帝视角双核作战系统")
 st.caption(cutoff_str)
 
 status_placeholder = st.empty()
 
 # ==============================================================================
-# 2. 侧边栏参数配置与 14:30 强制刷新控制台
+# 2. 侧边栏参数配置与 14:30 强制刷新控制台 (含 L2/L3 风险预算滑块)
 # ==============================================================================
 st.sidebar.header("⚡ 14:30 尾盘实盘控制")
 if st.sidebar.button("🔄 强制拉取最新实时行情 (清缓存)", use_container_width=True, type="primary"):
     st.cache_data.clear()
-    for k in ['xray_df', 'xray_records', 'ai_brief_text', 'ai_brief_lang']:
+    for k in ['xray_df', 'xray_records', 'ai_brief_text', 'ai_brief_lang', 'handover_pkg']:
         if k in st.session_state:
             del st.session_state[k]
     st.rerun()
@@ -79,16 +111,25 @@ if st.sidebar.button("🔄 强制拉取最新实时行情 (清缓存)", use_cont
 st.sidebar.caption(f"上次渲染：{bj_now_global.strftime('%Y-%m-%d %H:%M:%S')} (北京时间)")
 st.sidebar.markdown("---")
 
+st.sidebar.header("📐 上帝视角风险预算 (Rmax)")
+r_max_l2 = st.sidebar.slider(
+    "🟨 L2 单核风险预算 R1 (%)", 3.0, 8.0, 6.0, 0.5,
+    help="L2存量市仅配单一现役Tier 1。按3×ATR≈12%反推，R1=6.0%对应约50%仓位。"
+)
+r_max_l3 = st.sidebar.slider(
+    "🟩 L3 联合风险预算 R_total (%)", 6.0, 14.0, 10.0, 0.5,
+    help="L3增量市允许双正交Tier 1共振，联合最大回撤预算按约7:3分配给老/新Tier 1。"
+)
+st.sidebar.markdown("---")
+
 st.sidebar.header("🛠️ 本土与全球双核参数")
 cn_turnover_manual = st.sidebar.number_input(
     "🌊 A股两市成交额 (万亿¥, 0为全自动U型折算)",
-    min_value=0.0, max_value=5.0, value=0.0, step=0.05,
-    help="保持 0.00 即可！系统直连腾讯/新浪实时成交额，并锚定两市真实历史成交序列与 U型日内曲线精准折算。"
+    min_value=0.0, max_value=5.0, value=0.0, step=0.05
 )
 cn_10y_bond = st.sidebar.number_input(
     "🏛️ 中国 10Y 国债收益率 (%)",
-    min_value=0.5, max_value=4.0, value=1.65, step=0.02,
-    help="本土无风险重力标尺，用于与动态红利股息率对比计算本土股债利差（ERP）。"
+    min_value=0.5, max_value=4.0, value=1.65, step=0.02
 )
 
 st.sidebar.markdown("---")
@@ -164,7 +205,6 @@ LEADER_MAP = {
     "QQQ":       ("MSFT",      "微软")
 }
 
-# 四大权重股实时加权估价篮子 (防场内 10% 涨停折溢价误导场外净值)
 BASKET_MAP = {
     "159558.SZ": [("sz002371", "华创", 0.35), ("sh688012", "中微", 0.28), ("sh688072", "拓荆", 0.19), ("sz300604", "长川", 0.18)],
     "159566.SZ": [("sz300750", "宁德", 0.35), ("sz300274", "阳光", 0.30), ("sz300014", "亿纬", 0.20), ("sz002074", "国轩", 0.15)],
@@ -251,7 +291,6 @@ def fetch_all_basket_quotes():
     return res
 
 def calc_basket_nav_estimate(ticker, etf_ret_1d_pct, recent_max_ret_pct):
-    """返回: (est_pct, short_tag, full_detail, compact_top4, is_distorted)"""
     if ticker not in BASKET_MAP:
         return None, "-", "-", "-", False
     q_map = fetch_all_basket_quotes()
@@ -460,7 +499,7 @@ def build_real_cn_turnover_series(index_dates):
     return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"
 
 # ==============================================================================
-# 5. 统一微观量价与时机信号引擎 (v2.6 严格区分 20MA 上方回踩 vs 下方反抽遇阻)
+# 5. 统一微观量价与时机信号引擎 (含 3×ATR 物理止损振幅)
 # ==============================================================================
 def calc_smart_vr(vol_series, is_cn_market=True):
     if len(vol_series) < 6:
@@ -527,6 +566,11 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     abs_ret_20d = (curr_p / float(s_close.iloc[-20])) - 1.0
     recent_max_ret_pct = float(s_close.pct_change().tail(3).max() * 100.0)
 
+    prev_c_s = s_close.shift(1)
+    tr = pd.concat([s_high - s_low, (s_high - prev_c_s).abs(), (s_low - prev_c_s).abs()], axis=1).max(axis=1)
+    atr14 = float(tr.rolling(14).mean().iloc[-1])
+    atr3_pct = max((3.0 * atr14) / (curr_p + 1e-9), 0.06)
+
     basket_est_pct, basket_short, basket_detail, compact_top4, is_distorted = calc_basket_nav_estimate(
         ticker, ret_1d * 100.0, recent_max_ret_pct
     )
@@ -552,43 +596,24 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     today_dist = is_bar_distribution(curr_p, prev_p, float(s_high.iloc[-1]), float(s_low.iloc[-1]), vr)
     in_cooldown = check_cooldown_lock(s_close, s_high, s_low, s_vol, lookback=3)
 
-    # 1. 二维资金状态
     if rs_20d > 0.03:
-        if rs_5d <= -0.03:
-            fund_state = "⚠️ 高位急杀/退潮"
-        elif abs_ret_20d <= 0:
-            fund_state = "🛡️ 逆势抗跌"
-        elif rs_5d > 0.05:
-            fund_state = "🔥 强势吸筹 & 逼空"
-        elif rs_20d > 0.04 and rs_5d < 0.008 and (rs_5d < rs_20d * 0.15):
-            fund_state = "⏳ 动量衰减 (防抽血)"
-        else:
-            fund_state = "🌊 稳健吸筹 (真涨)"
+        if rs_5d <= -0.03: fund_state = "⚠️ 高位急杀/退潮"
+        elif abs_ret_20d <= 0: fund_state = "🛡️ 逆势抗跌"
+        elif rs_5d > 0.05: fund_state = "🔥 强势吸筹 & 逼空"
+        elif rs_20d > 0.04 and rs_5d < 0.008 and (rs_5d < rs_20d * 0.15): fund_state = "⏳ 动量衰减 (防抽血)"
+        else: fund_state = "🌊 稳健吸筹 (真涨)"
     elif rs_20d < -0.03:
-        if rs_5d >= 0.04:
-            fund_state = "🌱 深坑强反抽"
-        elif rs_5d >= -0.015 and bias_10 > -0.025 and vr >= 1.0:
-            fund_state = "🛡️ 深坑抗跌企稳"
-        elif rs_5d < -0.05:
-            fund_state = "🩸 持续失血抛售"
-        else:
-            fund_state = "📉 阴跌失血"
+        if rs_5d >= 0.04: fund_state = "🌱 深坑强反抽"
+        elif rs_5d >= -0.015 and bias_10 > -0.025 and vr >= 1.0: fund_state = "🛡️ 深坑抗跌企稳"
+        elif rs_5d < -0.05: fund_state = "🩸 持续失血抛售"
+        else: fund_state = "📉 阴跌失血"
     else:
-        if rs_5d > 0.05:
-            fund_state = "🚀 短期暴力点火"
-        elif rs_5d < -0.05:
-            fund_state = "⚠️ 短期砸盘"
-        else:
-            fund_state = "⚖️ 随波逐流"
+        if rs_5d > 0.05: fund_state = "🚀 短期暴力点火"
+        elif rs_5d < -0.05: fund_state = "⚠️ 短期砸盘"
+        else: fund_state = "⚖️ 随波逐流"
 
-    # 2. 微观照妖镜 & 场外时机指令 (v2.6: 区分“上方回踩支撑” vs “下方无量反抽 20MA 遇阻”)
     is_overextended = (bias_10 > 0.08) or (ret_3d > 0.145)
-    # 判断是否属于“从 20MA 下方无量反抽撞向 20MA 压力线”
-    is_under_rebound_20 = (
-        (bias_50 < 0) and (-0.025 <= bias_20 <= 0.005) and
-        (not was_above_20) and (ret_1d > 0.0) and (vr < 1.15)
-    )
-    # 判断是否属于真正的“回踩支撑”（上方回落或小幅贴线整理）
+    is_under_rebound_20 = (bias_50 < 0) and (-0.025 <= bias_20 <= 0.005) and (not was_above_20) and (ret_1d > 0.0) and (vr < 1.15)
     is_true_pullback = (
         ((-0.025 <= bias_10 <= 0.025) and (was_above_10 or ret_1d <= 0.008)) or
         ((-0.010 <= bias_20 <= 0.022) and was_above_20 and (ret_1d <= 0.008))
@@ -625,12 +650,9 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
         micro_mirror, otc_cmd, st_code = "❄️ 低位地量冰点", "❄️ 左侧地量冰点 (等放量企稳)", "FZ"
     else:
         micro_mirror, st_code = "⚖️ 量价常态博弈", "NM"
-        if above_main and bias_50 >= 0 and rs_10d > 0:
-            otc_cmd = "🌊 中线多头趋势 (持有/等贴10MA)"
-        elif bias_50 >= 0:
-            otc_cmd = "⚖️ 水上震荡消化 (等贴10MA)"
-        else:
-            otc_cmd = "❄️ 水下重力压制 (观望蛰伏)"
+        if above_main and bias_50 >= 0 and rs_10d > 0: otc_cmd = "🌊 中线多头趋势 (持有/等贴10MA)"
+        elif bias_50 >= 0: otc_cmd = "⚖️ 水上震荡消化 (等贴10MA)"
+        else: otc_cmd = "❄️ 水下重力压制 (观望蛰伏)"
 
     if is_distorted:
         st_code = st_code + "!"
@@ -657,17 +679,18 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     return {
         "ticker": ticker, "df": raw_df, "fresh_tag": fresh_tag,
         "curr_p": curr_p, "ret_1d": ret_1d, "ret_3d": ret_3d,
+        "atr14": atr14, "atr3_pct": atr3_pct,
         "basket_est_pct": basket_est_pct, "basket_short": basket_short,
         "basket_detail": basket_detail, "compact_top4": compact_top4, "is_distorted": is_distorted,
         "bias_10": bias_10, "bias_20": bias_20, "bias_50": bias_50,
         "rs_20d": rs_20d, "rs_10d": rs_10d, "rs_5d": rs_5d,
         "vr": vr, "is_extrap": is_extrap,
         "fund_state": fund_state, "micro_mirror": micro_mirror, "otc_cmd": otc_cmd,
-        "st_code": st_code, "leader_str": leader_str
+        "st_code": st_code, "leader_str": leader_str, "today_dist": today_dist
     }
 
 # ==============================================================================
-# 6. 宏观数据抓取与双核评分引擎 (v2.6 全链路校准 + 平滑 + 暴跌量能折损)
+# 6. 宏观数据抓取、双核评分 & v3.0 上帝视角 PD 控制论引擎
 # ==============================================================================
 def score_linear(val, min_val, max_val, max_score, reverse=False):
     if pd.isna(val):
@@ -837,38 +860,30 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
             cn_score_history.append(np.nan)
             continue
 
-        # --- 1. 全球美元 GSMI (v2.6 平滑化 + TIPS 扩宽与20MA拐点) ---
-        # NL (25分)：平滑线性偏离20MA (15) + 5日平滑动量 (10)
         nl_b20 = (df['nl'].iloc[i] / (nl_ma20.iloc[i] + 1e-9)) - 1.0 if pd.notna(nl_ma20.iloc[i]) else 0.0
         nl_c5 = (df['nl'].iloc[i] / (df['nl'].iloc[i-5] + 1e-9)) - 1.0
         s_nl = score_linear(nl_b20, -0.02, 0.02, 15, reverse=False) + score_linear(nl_c5, -0.015, 0.015, 10, reverse=False)
 
-        # 10Y TIPS (20分)：绝对水平 0.8%~3.2% (14) + 偏离20MA方向拐点 -0.2%~+0.2% (6)
         tips_cur = df['tips'].iloc[i]
         tips_diff20 = (tips_cur - tips_ma20.iloc[i]) if pd.notna(tips_ma20.iloc[i]) else 0.0
         s_tips = score_linear(tips_cur, 0.8, 3.2, 14, reverse=True) + score_linear(tips_diff20, -0.20, 0.20, 6, reverse=True)
 
-        # DXY (15分) & FMS (15分)
         s_dxy = score_linear(df['dxy'].iloc[i], 98, 108, 15, reverse=True)
         s_fms = score_linear(fms_val, 3.5, 6.0, 15, reverse=False)
 
-        # 铜金比 (15分)：平滑偏离200MA -8%~+8% (10) + 短线动量 -3%~+3% (5)
         cg_b200 = (df['cg_ratio'].iloc[i] / (cg_ma200.iloc[i] + 1e-9)) - 1.0 if pd.notna(cg_ma200.iloc[i]) else 0.0
         cg_prev = df['cg_ratio'].iloc[i-10:i-5].mean()
         cg_mom = (df['cg_ratio'].iloc[i] / (cg_prev + 1e-9)) - 1.0 if pd.notna(cg_prev) else 0.0
         s_cg = score_linear(cg_b200, -0.08, 0.08, 10, reverse=False) + score_linear(cg_mom, -0.03, 0.03, 5, reverse=False)
 
-        # HY 信用利差 (10分)
         s_spread = score_linear(df['spread'].iloc[i], 300, 600, 10, reverse=True)
         gsmi_history.append(round(s_nl + s_tips + s_dxy + s_fms + s_cg + s_spread, 1))
 
-        # --- 2. 中国本土活水总分 (v2.6 暴跌放量折损 + 对称20MA平滑 + 1.2~2.2万亿标尺) ---
         day_to = cn_turnover_input if (i == len(df) - 1 and cn_turnover_input > 0) else df['cn_turnover_series'].iloc[i]
         s_vol_abs = score_linear(day_to, 1.2, 2.2, 25, reverse=False)
         v_ratio_5d = df['cn_turnover_series'].iloc[i-4:i+1].mean() / (df['cn_turnover_series'].iloc[i-19:i+1].median() + 1e-9)
         s_vol_mom = score_linear(v_ratio_5d, 0.7, 1.35, 10, reverse=False)
 
-        # 暴跌放量过滤：大盘恐慌暴跌日，量能绝不给正向加分并按跌幅折损
         as300_r1 = (df['as300'].iloc[i] / (df['as300'].iloc[i-1] + 1e-9)) - 1.0
         chinext_r1 = (df['chinext'].iloc[i] / (df['chinext'].iloc[i-1] + 1e-9)) - 1.0
         is_panic_day = (as300_r1 < -0.012) or (chinext_r1 < -0.022)
@@ -876,17 +891,12 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
             worst_drop = min(as300_r1, chinext_r1 * 0.65)
             vol_pen = float(np.clip(1.0 + worst_drop * 18.0, 0.35, 0.85))
             s_vol_abs = s_vol_abs * vol_pen
-            if v_ratio_5d > 1.05:
-                s_vol_mom = 0.0
-            else:
-                s_vol_mom = s_vol_mom * vol_pen
+            s_vol_mom = 0.0 if v_ratio_5d > 1.05 else s_vol_mom * vol_pen
 
-        # 对称趋势动量 (30分)：沪深300 偏离20MA (15) + 创业板 偏离20MA (15)
         as300_bias20 = (df['as300'].iloc[i] / (as300_ma20.iloc[i] + 1e-9)) - 1.0 if pd.notna(as300_ma20.iloc[i]) else 0.0
         chinext_bias20 = (df['chinext'].iloc[i] / (chinext_ma20.iloc[i] + 1e-9)) - 1.0 if pd.notna(chinext_ma20.iloc[i]) else 0.0
         s_cn_trend = score_linear(as300_bias20, -0.05, 0.05, 15, reverse=False) + score_linear(chinext_bias20, -0.07, 0.07, 15, reverse=False)
 
-        # 动态红利 ERP (20分) & 汇率阀门 (15分)
         div_price_ratio = (div_ma60.iloc[i] / (df['div_low'].iloc[i] + 1e-9)) if pd.notna(div_ma60.iloc[i]) else 1.0
         erp_val = 4.66 * np.clip(div_price_ratio, 0.85, 1.15) - cn_bond
         s_cn_erp = score_linear(erp_val, 1.6, 3.3, 20, reverse=False)
@@ -907,7 +917,6 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
     latest_div_ratio = (div_ma60.iloc[-1] / df['div_low'].iloc[-1]) if pd.notna(div_ma60.iloc[-1]) else 1.0
     latest_erp_bps = round((4.66 * np.clip(latest_div_ratio, 0.85, 1.15) - cn_bond) * 100, 0)
 
-    # v2.6 港股阀门：边际松绑触发 (TIPS 跌破 20MA + HKD < 7.82 + 恒指 > 20MA)
     hsi_c = df['hsi'].dropna()
     hsi_above_20 = (float(hsi_c.iloc[-1]) >= float(hsi_c.rolling(20).mean().iloc[-1])) if len(hsi_c) >= 20 else False
     hkd_last = float(df['hkd'].iloc[-1])
@@ -920,7 +929,7 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
     elif (hkd_last >= 7.83) and (not hsi_above_20):
         hk_valve, hk_code = "🔴 离岸失血承压 (暂缓重仓·防尾盘盲区)", "RED"
     elif hsi_above_20:
-        hk_valve, hk_code = "🟡 离岸紧箍下的反弹 (仅限观察仓低吸·莫追高)", "YLW"
+        hk_valve, hk_code = "🟡 离岸紧箍下的反弹 (仅限观察·莫追高)", "YLW"
     else:
         hk_valve, hk_code = "⚖️ 港股磨底观望 (盯TIPS破20MA与HKD<7.82)", "NEU"
 
@@ -931,24 +940,123 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
     }
     return df, latest_cn_score, round(effective_turnover, 2), cn_details
 
+def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, r_l3_pct):
+    """
+    v3.0 核心引擎：上帝视角三级水量生态 + 非对称微分突变 J + 分段线性风险预算 R(P)
+    """
+    to_raw = df['cn_turnover_series'].copy()
+    to_raw.iloc[-1] = eff_to_today
+
+    as300_r1 = df['as300'].pct_change().fillna(0.0)
+    chinext_r1 = df['chinext'].pct_change().fillna(0.0)
+    panic_mask = (as300_r1 <= -0.015) | (chinext_r1 <= -0.025)
+
+    to_eff = to_raw.copy()
+    to_eff[panic_mask] = to_eff[panic_mask] * 0.60
+
+    to_3d_now = float(to_eff.tail(3).mean())
+    hist_250 = to_eff.tail(250).dropna()
+    p_250 = float((hist_250 <= to_3d_now).mean() * 100.0) if len(hist_250) > 10 else 50.0
+
+    to_20d_med = float(to_raw.iloc[-21:-1].median()) if len(to_raw) > 21 else float(to_raw.median())
+    to_60d_med = float(to_raw.iloc[-61:-1].median()) if len(to_raw) > 61 else float(to_raw.median())
+    j_ratio = eff_to_today / (to_20d_med + 1e-9)
+
+    r300_now = float(as300_r1.iloc[-1])
+    rcy_now = float(chinext_r1.iloc[-1])
+    r_mkt = 0.5 * r300_now + 0.5 * rcy_now
+
+    p_eff = p_250
+    k_shock = 1.0
+    if (j_ratio >= 1.25) and (r300_now <= -0.015 or rcy_now <= -0.025):
+        k_shock = 0.65
+        shock_tag, shock_code = f"🩸 恐慌放量熔断 (J={j_ratio:.2f} · ×0.65)", "PANIC"
+    elif (p_250 > 80.0) and (j_ratio >= 1.45) and (r_mkt < 0.008):
+        k_shock = 0.75
+        shock_tag, shock_code = f"🔥 高位天量滞涨 (J={j_ratio:.2f} · ×0.75呼气)", "CLIMAX"
+    elif (p_250 < 50.0) and (j_ratio >= 1.35) and (r_mkt >= 0.015):
+        p_eff = min(p_250 + 20.0, 75.0)
+        shock_tag, shock_code = f"🚀 底部真阳起爆 (J={j_ratio:.2f} · P+20加速)", "IGNITE"
+    elif j_ratio <= 0.72:
+        shock_tag, shock_code = f"❄️ 断崖缩量窒息 (J={j_ratio:.2f})", "FREEZE"
+    else:
+        shock_tag, shock_code = f"⚖️ 量能平稳演化 (J={j_ratio:.2f})", "NORM"
+
+    is_expanding = to_3d_now >= (to_60d_med * 1.03)
+    if p_eff > 92.0:
+        eco_code, eco_label = "OH", "🔴 天量狂热倒勾区 (反向呼气)"
+    elif p_eff >= 70.0:
+        eco_code = "L3"
+        eco_label = "🟩 L3 增量溢出级 (解锁新Tier1)" if is_expanding else "🟩 L3 放量但退潮警示"
+    elif p_eff >= 30.0:
+        eco_code, eco_label = "L2", "🟨 L2 单核真龙级 (仅做唯一Tier1)"
+    else:
+        eco_code, eco_label = "L1", "🟦 L1 枯水寒冬级 (冻结新开仓)"
+
+    r_l3_eff = max(float(r_l3_pct), float(r_l2_pct) + 1.0)
+    r1_l1_lo = round(r_l2_pct * 0.42, 2)
+    r1_l2_lo = round(r_l2_pct * 0.80, 2)
+    r1_l2_hi = float(r_l2_pct)
+    r1_l3_pk = min(round(r_l2_pct * 1.20, 2), round(r_l3_eff * 0.72, 2))
+    r2_l3_pk = max(round(r_l3_eff - r1_l3_pk, 2), 0.0)
+    r1_oh_lo = round(r_l2_pct * 0.83, 2)
+    r2_oh_lo = round(r2_l3_pk * 0.35, 2)
+
+    if p_eff < 30.0:
+        r1 = r1_l1_lo + (r1_l2_lo - r1_l1_lo) * (p_eff / 30.0)
+        r2 = 0.0
+    elif p_eff < 70.0:
+        r1 = r1_l2_lo + (r1_l2_hi - r1_l2_lo) * ((p_eff - 30.0) / 40.0)
+        r2 = 0.0
+    elif p_eff <= 92.0:
+        prog = (p_eff - 70.0) / 22.0
+        r1 = r1_l2_hi + (r1_l3_pk - r1_l2_hi) * prog
+        r2 = r2_l3_pk * prog
+        if shock_code == "IGNITE" and r2 < 0.7:
+            r2 = 0.7
+    else:
+        prog = min((p_eff - 92.0) / 8.0, 1.0)
+        r1 = r1_l3_pk - (r1_l3_pk - r1_oh_lo) * prog
+        r2 = r2_l3_pk - (r2_l3_pk - r2_oh_lo) * prog
+
+    k_macro = 0.5 if is_real_shock else 1.0
+    r1_final = round(r1 * k_shock * k_macro, 2)
+    r2_final = round(r2 * k_shock * k_macro, 2) if (shock_code != "PANIC" and not is_real_shock) else 0.0
+
+    return {
+        "to_3d": round(to_3d_now, 2),
+        "p_250": round(p_250, 1),
+        "p_eff": round(p_eff, 1),
+        "j_ratio": round(j_ratio, 2),
+        "k_shock": k_shock,
+        "shock_tag": shock_tag,
+        "shock_code": shock_code,
+        "eco_code": eco_code,
+        "eco_label": eco_label,
+        "r1_budget": r1_final,
+        "r2_budget": r2_final,
+        "r_total": round(r1_final + r2_final, 2),
+        "is_expanding": is_expanding
+    }
+
 def apply_table_style(df_in, color_fn, subset_cols):
     styler = df_in.style
     return styler.map(color_fn, subset=subset_cols) if hasattr(styler, "map") else styler.applymap(color_fn, subset=subset_cols)
 
 def color_xray_cell(val):
     s = str(val)
-    if any(k in s for k in ["稳健吸筹", "强势吸筹", "真阳", "水上回踩", "顺风"]):
+    if any(k in s for k in ["稳健吸筹", "强势吸筹", "真阳", "水上回踩", "顺风", "量化达标", "存活完好"]):
         return 'color: #00ffcc; font-weight: bold;'
-    elif any(k in s for k in ["点火", "强反抽", "水下回踩", "抗跌企稳", "低位政策脉冲", "低位脉冲", "脉冲后回调", "脉冲回调"]):
+    elif any(k in s for k in ["点火", "强反抽", "水下回踩", "抗跌企稳", "低位政策脉冲", "低位脉冲", "脉冲后回调", "脉冲回调", "逼近晋升"]):
         return 'color: #FFD700; font-weight: bold;'
-    elif any(k in s for k in ["过热", "砸盘", "急杀", "天花板", "冷却期", "动量衰减", "逆势抗跌", "颈线", "反抽20MA", "⚠️"]):
+    elif any(k in s for k in ["过热", "砸盘", "急杀", "天花板", "冷却期", "动量衰减", "逆势抗跌", "颈线", "反抽20MA", "同源", "⚠️"]):
         return 'color: #FF8C00; font-weight: bold;'
-    elif any(k in s for k in ["失血", "出逃", "派发"]):
+    elif any(k in s for k in ["失血", "出逃", "派发", "锁定", "转弱警戒"]):
         return 'color: #FF3131; font-weight: bold;'
     return 'color: #ccc;'
 
 # ==============================================================================
-# 7. 主程序执行与顶部双核状态机 (v2.6 共振熔断，恢复红灯权威)
+# 7. 主程序执行、核心池预计算与双核状态机
 # ==============================================================================
 try:
     df_raw, report, sofr_meta = fetch_and_sync_data()
@@ -972,7 +1080,6 @@ try:
     move_val = float(latest.get('move', 95.0))
     spread_val = float(latest.get('spread', 350.0))
 
-    # v2.6 跨市场共振休克熔断 (杜绝单因子狼来了！)
     is_real_shock = (
         (vix_val >= 32.0) or
         (sofr_val >= 15.0) or
@@ -981,44 +1088,220 @@ try:
     )
     is_pipe_friction = (not is_real_shock) and (sofr_val >= 5.0)
 
+    eco = calc_volume_ecosystem_and_budget(df, eff_turnover, is_real_shock, r_max_l2, r_max_l3)
+    base_as300 = df['as300'].ffill().dropna()
+
+    t1_cfg = ACTIVE_TIER1[0]
+    t1_res = analyze_etf_unified(t1_cfg["ticker"], base_as300, ma_period=200, fetch_leader=False)
+    t1_atr3 = t1_res["atr3_pct"] if t1_res else 0.12
+    t1_target_w = min((eco["r1_budget"] / 100.0) / t1_atr3 * 100.0, 60.0)
+    t2_ref_w = min((eco["r2_budget"] / 100.0) / 0.12 * 100.0, max(80.0 - t1_target_w, 0.0)) if eco["r2_budget"] > 0 else 0.0
+    cash_floor_w = max(100.0 - t1_target_w - t2_ref_w, 20.0)
+
+    if t1_res:
+        if t1_res["bias_20"] < -0.025 or t1_res["today_dist"]:
+            t1_alive_tag = "⚠️ 转弱警戒 (破20MA或放量派发)"
+        elif t1_res["bias_50"] >= 0:
+            t1_alive_tag = "✅ 存活完好 (站稳50MA)"
+        else:
+            t1_alive_tag = "🟡 水下修复中"
+    else:
+        t1_alive_tag = "-"
+
     if is_real_shock:
         banner_icon, banner_zone, zone_code = "🚨", "海外流动性休克警报 (跨市场共振熔断)", "SHOCK"
-        banner_action = f"SOFR({sofr_val:+.1f}bps, {sofr_label})与波动率(VIX {vix_val:.1f}/MOVE {move_val:.1f})触发真实跨洋休克！暂停场外右侧申购，收缩仓位至现金。"
+        banner_action = f"SOFR({sofr_val:+.1f}bps)与波动率(VIX {vix_val:.1f}/MOVE {move_val:.1f})共振休克！全盘预算减半，暂停右侧申购。"
         border_col = "#FF3131"
     elif is_pipe_friction:
-        cn_mood = "扩张" if cn_score >= 65 else ("存量震荡" if cn_score >= 45 else "枯水防御")
-        banner_icon, banner_zone, zone_code = "🟠", f"美元管网高压 ({sofr_label}) · 本土{cn_mood}", "PIPE"
-        banner_action = f"SOFR({sofr_val:+.1f}bps)偏紧但VIX({vix_val:.1f})/MOVE({move_val:.1f})未恐慌，属非系统性管网高压（无需恐慌清仓主线）。本土活水({cn_score:.1f})，严禁追高、死守30%~40%现金后军。"
+        banner_icon, banner_zone, zone_code = "🟠", f"美元管网高压 ({sofr_label}) · 生态 {eco['eco_code']}", "PIPE"
+        banner_action = f"SOFR({sofr_val:+.1f}bps)偏紧但VIX({vix_val:.1f})未恐慌（非系统性休克）。本土遵循 {eco['eco_label']}，严禁追高。"
         border_col = "#FF8C00"
-    elif cn_score >= 65:
-        banner_icon, banner_zone, zone_code = "🟢", "本土活水扩张区 (进攻+现金做多窗口)", "BULL"
-        banner_action = f"A股量能({eff_turnover:.2f}万亿)与趋势健康，本土总分({cn_score:.1f})走强！正兵围绕『🎯水上回踩10/20MA』在15:00前分批吸气，切忌买在乖离>8%脉冲日。"
+    elif eco["eco_code"] == "OH":
+        banner_icon, banner_zone, zone_code = "🔴", "天量狂热倒勾区 (反身性主动呼气)", "OVERHEAT"
+        banner_action = f"有效量能突破近1年92%极值分位(P={eco['p_eff']:.0f}%)！倒勾函数自动收缩预算至 {eco['r_total']:.1f}%，逢高分批落袋。"
+        border_col = "#FF3131"
+    elif eco["eco_code"] == "L3":
+        banner_icon, banner_zone, zone_code = "🟢", "L3 增量溢出区 (允许双正交 Tier 1 共振)", "L3"
+        banner_action = f"有效量能站稳 P={eco['p_eff']:.0f}%！老Tier1目标 ~{t1_target_w:.0f}%，解锁新Tier1预算 R2={eco['r2_budget']:.1f}%（须确认真产业质变，绝不凑数！）。"
         border_col = "#00ffcc"
-    elif cn_score >= 45:
-        banner_icon, banner_zone, zone_code = "🟡", "结构性存量博弈区 (买阴不买阳 / 严防7天套牢)", "CHOP"
-        banner_action = f"本土总分({cn_score:.1f}，较前日{cn_score_delta:+.1f})处于存量轮动，全球GSMI({us_gsmi:.1f})。场外基金有7天锁定期，严禁偏离10MA >5%追申购，坚持回踩缩量低吸。"
+    elif eco["eco_code"] == "L2":
+        banner_icon, banner_zone, zone_code = "🟡", "L2 单核真龙区 (唯一现役 Tier 1 + 现金)", "L2"
+        banner_action = f"生态处于 P={eco['p_eff']:.0f}% 存量单核期！只做唯一正兵 {t1_cfg['name']}（理论目标 ~{t1_target_w:.0f}%，±8%死区不微调），候补池全部锁死 0%。"
         border_col = "#FFD700"
     else:
-        banner_icon, banner_zone, zone_code = "❄️", "本土枯水窒息区 (现金为王防御模式)", "BEAR"
-        banner_action = f"A股量能萎缩且趋势承压(本土得分{cn_score:.1f})。严控仓位上限，保持高比例现金等待缩量冰点。"
+        banner_icon, banner_zone, zone_code = "❄️", "L1 枯水寒冬区 (冻结新开仓 · 现金为王)", "L1"
+        banner_action = f"有效量能跌破近1年30%分位(P={eco['p_eff']:.0f}%)！全面冻结开新仓，{t1_cfg['name']} 理论仓位收缩至 ~{t1_target_w:.0f}%，守20MA生命线。"
         border_col = "#ff6b6b"
 
     status_placeholder.markdown(f"""
     <div style='padding: 12px 18px; border-radius: 6px; border-left: 6px solid {border_col}; border-top: 1px solid #333; border-right: 1px solid #333; border-bottom: 1px solid #333; background-color: #161922; margin-bottom: 12px;'>
         <div style='display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;'>
-            <h4 style='margin:0; color: #fff;'>{banner_icon} {latest_date} 双核状态：{banner_zone}</h4>
+            <h4 style='margin:0; color: #fff;'>{banner_icon} {latest_date} 上帝视角：{banner_zone}</h4>
             <span style='color: #00ffcc; font-weight: bold; font-size: 15px;'>
-                🌊 本土活水: {cn_score:.1f}/100 ({cn_score_delta:+.1f}) &nbsp;|&nbsp; 🌎 全球GSMI: {us_gsmi:.1f}/100 &nbsp;|&nbsp; 🩸 SOFR-IORB: {sofr_val:+.1f}bps ({sofr_label})
+                🌊 活水: {cn_score:.1f} ({cn_score_delta:+.1f}) &nbsp;|&nbsp; 📊 量分位 P: {eco['p_eff']:.0f}% (J={eco['j_ratio']:.2f}) &nbsp;|&nbsp; 🌎 GSMI: {us_gsmi:.1f}
             </span>
         </div>
         <p style='margin: 6px 0 0 0; font-size: 14px; color: #ccc;'>⚡ <strong>首席风险官执行指令：</strong>{banner_action}</p>
     </div>
     """, unsafe_allow_html=True)
 
-    base_as300 = df['as300'].ffill().dropna()
+    # ==============================================================================
+    # 8. 辅助函数：生成统一的两池与候选晋升体检表
+    # ==============================================================================
+    def evaluate_candidates_pool(rec_map_in, rs_rank_map):
+        t1_close = t1_res["df"]["Close"] if t1_res else None
+        cand_rows, cand_compact = [], []
+        for c in TIER1_CANDIDATES:
+            tkr = c["ticker"]
+            r = rec_map_in.get(tkr) or analyze_etf_unified(tkr, base_as300, ma_period=200, fetch_leader=False)
+            if not r:
+                continue
+            corr_t1 = np.nan
+            if t1_close is not None:
+                c_pair = pd.DataFrame({"T1": t1_close, "C": r["df"]["Close"]}).ffill().dropna()
+                if len(c_pair) > 25:
+                    corr_t1 = float(c_pair.pct_change().dropna().tail(60).corr().iloc[0, 1])
+            rank_s = f"#{rs_rank_map[tkr]}/20" if tkr in rs_rank_map else "-"
+            in_top5 = (tkr in rs_rank_map and rs_rank_map[tkr] <= 5) or (r["rs_20d"] > 0.05)
+
+            is_same_origin = pd.notna(corr_t1) and corr_t1 >= 0.70
+            is_event_spec = (c["role"] == "EVENT_SPEC")
+            atr3_p = r["atr3_pct"] * 100.0
+
+            if is_event_spec:
+                spec_w = min((1.0 / atr3_p) * 100.0, 10.0) if eco["eco_code"] == "L3" else 0.0
+                if eco["eco_code"] == "L3" and r["vr"] >= 1.35 and r["ret_1d"] > 0.015:
+                    promo_s, p_code = f"⚡ L3奇兵点火 (限≤{spec_w:.0f}%)", "SPEC_ON"
+                elif eco["eco_code"] != "L3":
+                    promo_s, p_code = "🔒 未达L3水温·奇兵锁定(0%)", "LOCK"
+                else:
+                    promo_s, p_code = f"⏳ L3待放量点火 (预估≤{spec_w:.0f}%)", "WAIT"
+            else:
+                pass_50 = r["bias_50"] >= 0
+                pass_rs = in_top5 and (r["rs_20d"] > 0.03) and (r["rs_5d"] > 0)
+                pass_orth = (not is_same_origin)
+                score_cnt = int(pass_50) + int(pass_rs) + int(pass_orth)
+
+                theo_w = min((eco["r2_budget"] / atr3_p) * 100.0, max(80.0 - t1_target_w, 0.0)) if eco["r2_budget"] > 0 else 0.0
+                if eco["eco_code"] in ("L1", "L2"):
+                    if pass_50 and pass_rs:
+                        promo_s, p_code = "🔒 达标但大盘在L1/L2 (0%)", "WAIT_L3"
+                    elif score_cnt >= 2:
+                        promo_s, p_code = "⏳ 逼近晋升线 (生态锁定0%)", "NEAR"
+                    else:
+                        promo_s, p_code = "🔒 候补观察锁定 (0%)", "LOCK"
+                else:
+                    if pass_50 and pass_rs and pass_orth:
+                        promo_s, p_code = f"🏆 量化达标·待验产业 (~{theo_w:.0f}%)", "PROMO"
+                    elif pass_50 and pass_rs and is_same_origin:
+                        promo_s, p_code = "⚠️ 同源高相关·仅可替换不可扩仓", "SAME_ORG"
+                    elif score_cnt >= 2:
+                        promo_s, p_code = "⏳ 逼近晋升线 (差1项)", "NEAR"
+                    else:
+                        promo_s, p_code = "🔒 尚未满足晋升考卷 (0%)", "LOCK"
+
+            corr_disp = f"{corr_t1:.2f}" if pd.notna(corr_t1) else "-"
+            cand_rows.append({
+                "候补标的": f"{c['name']} ({tkr.split('.')[0]})",
+                "定位": "⚡纯奇兵" if is_event_spec else "🔭候补T1",
+                "场内 / 权重估": f"{r['ret_1d']*100:+.1f}% / {r['basket_short']}",
+                "RS20 (排名)": f"{r['rs_20d']*100:+.1f}% ({rank_s})",
+                "10MA / 50MA": f"{r['bias_10']*100:+.1f}% / {r['bias_50']*100:+.1f}%",
+                "3×ATR": f"{atr3_p:.1f}%",
+                "与主T1相关": corr_disp,
+                "晋升体检状态": promo_s,
+                "入选原因与触发/证伪逻辑": c["reason"] + " | " + c["trigger_exit"]
+            })
+            est_s = f"{r['basket_est_pct']:+.2f}" if r["basket_est_pct"] is not None else "-"
+            cand_compact.append(
+                f"C,{tkr.split('.')[0]},{r['ret_1d']*100:+.2f},{est_s},{r['rs_20d']*100:+.1f},{r['rs_5d']*100:+.1f},{r['bias_10']*100:+.1f},{r['bias_20']*100:+.1f},{r['bias_50']*100:+.1f},{r['vr']:.2f},{atr3_p:.1f},{corr_disp},{r['st_code']},{p_code},{r['compact_top4']}"
+            )
+        return cand_rows, cand_compact
+
+    def build_brief_payload(mode_str):
+        if "xray_records" not in st.session_state:
+            recs = []
+            for s_name, tkr in SECTOR_MAP.items():
+                r_obj = analyze_etf_unified(tkr, base_as300, ma_period=200, fetch_leader=False)
+                if r_obj:
+                    r_obj["sector_name"] = s_name
+                    recs.append(r_obj)
+            st.session_state["xray_records"] = recs
+
+        recs = st.session_state.get("xray_records", [])
+        recs_sorted = sorted(recs, key=lambda x: x["rs_20d"], reverse=True)
+        rs_rank_map = {r["ticker"]: idx + 1 for idx, r in enumerate(recs_sorted)}
+        rec_map = {r["ticker"]: r for r in recs}
+
+        above20_cnt = sum(1 for r in recs if r["bias_20"] >= 0)
+        breadth_str = f"{above20_cnt}/{len(recs)}"
+
+        top5, bot3 = recs_sorted[:5], recs_sorted[-3:]
+        sweet_spots = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["水上回踩", "真阳起跑"])]
+        warnings = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["过热", "脉冲", "派发", "冷却期", "反抽20MA"])]
+        _, cand_compact = evaluate_candidates_pool(rec_map, rs_rank_map)
+
+        if "AI 极简协议版" in mode_str:
+            tips_dir = "<20M" if cn_details["tips_easing"] else ">20M"
+            panic_flag = "!PANIC" if cn_details["is_panic_vol"] else ""
+            lines = [
+                f"#GSMI3.0 {bj_now_global.strftime('%y%m%d-%H%M')} [{zone_code}]",
+                f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},TO3={eco['to_3d']:.2f},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}",
+                f"ECO:{eco['eco_code']}(P={eco['p_250']:.0f}->Peff={eco['p_eff']:.0f},J={eco['j_ratio']:.2f}:{eco['shock_code']},W={breadth_str})|BUD:R1={eco['r1_budget']:.1f}%,R2={eco['r2_budget']:.1f}%|TGT:T1={t1_target_w:.0f}%,T2={t2_ref_w:.0f}%,CASH={cash_floor_w:.0f}%",
+                "#POOL:role,tkr,1d,est,r20,r5,b10,b20,b50,vr,atr3,corr,st,promo,top4"
+            ]
+            pool_set = set()
+            if t1_res:
+                t1_tkr = t1_cfg["ticker"]
+                pool_set.add(t1_tkr)
+                est_s = f"{t1_res['basket_est_pct']:+.2f}" if t1_res["basket_est_pct"] is not None else "-"
+                alive_c = "ALIVE" if "存活" in t1_alive_tag else "WARN"
+                lines.append(
+                    f"T1,{t1_tkr.split('.')[0]},{t1_res['ret_1d']*100:+.2f},{est_s},{t1_res['rs_20d']*100:+.1f},{t1_res['rs_5d']*100:+.1f},{t1_res['bias_10']*100:+.1f},{t1_res['bias_20']*100:+.1f},{t1_res['bias_50']*100:+.1f},{t1_res['vr']:.2f},{t1_res['atr3_pct']*100:.1f},1.00,{t1_res['st_code']},{alive_c},{t1_res['compact_top4']}"
+                )
+            for c in TIER1_CANDIDATES:
+                pool_set.add(c["ticker"])
+            lines.extend(cand_compact)
+
+            lines.append("#X:g,tkr,1d,est,r20,r5,b10,b50,vr,st")
+            seen_x = set(pool_set)
+            for grp_tag, grp_list in [("T", top5), ("S", sweet_spots), ("A", warnings[:6]), ("B", bot3)]:
+                for r in grp_list:
+                    if r["ticker"] in seen_x:
+                        continue
+                    seen_x.add(r["ticker"])
+                    est_s = f"{r['basket_est_pct']:+.1f}" if r["basket_est_pct"] is not None else "-"
+                    lines.append(
+                        f"{grp_tag},{r['ticker'].split('.')[0]},{r['ret_1d']*100:+.2f},{est_s},{r['rs_20d']*100:+.1f},{r['rs_5d']*100:+.1f},{r['bias_10']*100:+.1f},{r['bias_50']*100:+.1f},{r['vr']:.2f},{r['st_code']}"
+                    )
+            return "\n".join(lines), "text"
+        else:
+            panic_txt = " [⚠️暴跌放量已折损]" if cn_details["is_panic_vol"] else ""
+            tips_txt = "🟢破20MA松绑" if cn_details["tips_easing"] else "🔴站20MA高压"
+            lines = [
+                f"### 🏹 GSMI v3.0 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
+                f"- **上帝视角生态**: `{eco['eco_label']}` | 250日量分位 `P={eco['p_250']:.0f}% → Peff={eco['p_eff']:.0f}%` | 突变 `{eco['shock_tag']}` | 宽度 `{breadth_str} 站上20MA`",
+                f"- **动态仓位方程**: 预算 `R1={eco['r1_budget']:.1f}% / R2={eco['r2_budget']:.1f}%` → **现役T1目标 `{t1_target_w:.0f}%` / 新T1额度 `{t2_ref_w:.0f}%` / 现金 `{cash_floor_w:.0f}%`** *(±8%死区不微调)*",
+                f"- **本土双核**: 活水 `{cn_score:.1f}` ({cn_score_delta:+.1f}) | 成交 `{eff_turnover:.2f}万亿` (3日均 `{eco['to_3d']:.2f}T`){panic_txt} | CNY `{latest.get('cny',0):.4f}` | ERP `+{cn_details['erp_bps']:.0f}bps`",
+                f"- **全球底盘**: GSMI `{us_gsmi:.1f}` | NL `{latest['nl']:.2f}T` | 10Y TIPS `{latest['tips']:.2f}%` ({tips_txt}) | DXY `{latest['dxy']:.2f}` | HKD `{latest['hkd']:.4f}` | SOFR `{sofr_val:+.1f}bps ({sofr_label})` | VIX `{vix_val:.1f}` | HY `{spread_val:.0f}`",
+                f"- **港股阀门**: {cn_details['hk_valve']}",
+                "\n**1. 现役正兵 (Active Tier 1)**"
+            ]
+            if t1_res:
+                lines.append(f"- `{t1_cfg['ticker']}` {t1_cfg['name']} ({t1_alive_tag}) | 场内 `{t1_res['ret_1d']*100:+.2f}%` | {t1_res['basket_detail']} | RS20 `{t1_res['rs_20d']*100:+.1f}%` | 10MA `{t1_res['bias_10']*100:+.1f}%` / 50MA `{t1_res['bias_50']*100:+.1f}%` | 3ATR `{t1_res['atr3_pct']*100:.1f}%` | {t1_res['micro_mirror']}")
+            lines.append("\n**2. 候补观察池 (Tier 1 Candidates · 仅晋升或L3解锁)**")
+            cand_rows_h, _ = evaluate_candidates_pool(rec_map, rs_rank_map)
+            for cr in cand_rows_h:
+                lines.append(f"- {cr['候补标的']} [{cr['定位']}] | {cr['场内 / 权重估']} | RS20 `{cr['RS20 (排名)']}` | 10/50MA `{cr['10MA / 50MA']}` | 相关 `{cr['与主T1相关']}` | **{cr['晋升体检状态']}**")
+            lines.append("\n**3. 20探头领涨 Top 5 & 垫底 Bottom 3**")
+            for r in top5:
+                lines.append(f"- [Top] `{r['ticker']}` {r['sector_name'].split(' ')[1]} | `{r['ret_1d']*100:+.2f}%` | RS20 `{r['rs_20d']*100:+.1f}%` | 10/50MA `{r['bias_10']*100:+.1f}%/{r['bias_50']*100:+.1f}%` | VR `{r['vr']:.2f}` | {r['micro_mirror']}")
+            for r in bot3:
+                lines.append(f"- [Bot] `{r['ticker']}` {r['sector_name'].split(' ')[1]} | RS20 `{r['rs_20d']*100:+.1f}%` / RS5 `{r['rs_5d']*100:+.1f}%` | {r['fund_state']}")
+            return "\n".join(lines), "markdown"
 
     # ==============================================================================
-    # 8. 顶部全局快捷区：数据源审计 & 战报双模式导出 (AI 极简协议 / 人类阅读版)
+    # 9. 顶部全局快捷区：数据源审计 & 战报双模式导出
     # ==============================================================================
     c_top1, c_top2 = st.columns([1.0, 2.0])
     with c_top1:
@@ -1034,133 +1317,43 @@ try:
                 horizontal=True
             )
             if st.button("🚀 生成今日战报", use_container_width=True):
-                with st.spinner("正在极速聚合全市场 20 探头与四大权重估价..."):
-                    if "xray_records" not in st.session_state:
-                        recs = []
-                        for s_name, tkr in SECTOR_MAP.items():
-                            r_obj = analyze_etf_unified(tkr, base_as300, ma_period=200, fetch_leader=False)
-                            if r_obj:
-                                r_obj["sector_name"] = s_name
-                                recs.append(r_obj)
-                        st.session_state["xray_records"] = recs
-
-                    recs = st.session_state.get("xray_records", [])
-                    recs_sorted = sorted(recs, key=lambda x: x["rs_20d"], reverse=True)
-                    top5, bot3 = recs_sorted[:5], recs_sorted[-3:]
-                    sweet_spots = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["水上回踩", "真阳起跑"])]
-                    warnings = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["过热", "脉冲", "派发", "冷却期", "反抽20MA"])]
-
-                    rec_map = {r["ticker"]: r for r in recs}
-                    sg_corr_val, sg_win_short, pair_corr_str = None, "-", ""
-                    if "159566.SZ" in rec_map and "159326.SZ" in rec_map:
-                        p_df = pd.DataFrame({
-                            "储能": rec_map["159566.SZ"]["df"]["Close"],
-                            "电网": rec_map["159326.SZ"]["df"]["Close"]
-                        }).ffill().dropna()
-                        if len(p_df) > 25:
-                            sg_corr_val = float(p_df.pct_change().dropna().tail(60).corr().iloc[0, 1])
-                            ratio_sg = p_df["储能"] / p_df["电网"]
-                            sg_above20 = float(ratio_sg.iloc[-1]) >= float(ratio_sg.rolling(20).mean().iloc[-1])
-                            sg_win_short = "STOR" if sg_above20 else "GRID"
-                            pair_corr_str = f"储能/电网60日相关性 `{sg_corr_val:.2f}` | 抽血方向 `{'储能占优(>20MA)' if sg_above20 else '电网占优(<20MA)'}`"
-
-                    if "AI 极简协议版" in export_mode:
-                        # v2.6 AI 原生极简 KV + 去重 CSV 协议 (零信息损失，省 ~75% Token)
-                        tips_dir = "<20M" if cn_details["tips_easing"] else ">20M"
-                        panic_flag = "!PANIC" if cn_details["is_panic_vol"] else ""
-                        sg_tag = f"|SG={sg_corr_val:.2f}:{sg_win_short}" if sg_corr_val is not None else ""
-                        lines = [
-                            f"#GSMI2.6 {bj_now_global.strftime('%y%m%d-%H%M')} [{zone_code}]",
-                            f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}{sg_tag}",
-                            "#W:tkr,1d,est,r20,r5,b10,b20,b50,vr,st,top4"
-                        ]
-                        w_set = set()
-                        for _, w_tkr in MY_WATCHLIST:
-                            w_set.add(w_tkr)
-                            r = rec_map.get(w_tkr) or analyze_etf_unified(w_tkr, base_as300, ma_period=200, fetch_leader=False)
-                            if r:
-                                t_short = w_tkr.split(".")[0]
-                                est_s = f"{r['basket_est_pct']:+.2f}" if r["basket_est_pct"] is not None else "-"
-                                lines.append(
-                                    f"{t_short},{r['ret_1d']*100:+.2f},{est_s},{r['rs_20d']*100:+.1f},{r['rs_5d']*100:+.1f},{r['bias_10']*100:+.1f},{r['bias_20']*100:+.1f},{r['bias_50']*100:+.1f},{r['vr']:.2f},{r['st_code']},{r['compact_top4']}"
-                                )
-
-                        lines.append("#X:g,tkr,1d,est,r20,r5,b10,b50,vr,st")
-                        seen_x = set(w_set)
-                        for grp_tag, grp_list in [("T", top5), ("S", sweet_spots), ("A", warnings[:7]), ("B", bot3)]:
-                            for r in grp_list:
-                                if r["ticker"] in seen_x:
-                                    continue
-                                seen_x.add(r["ticker"])
-                                t_short = r["ticker"].split(".")[0]
-                                est_s = f"{r['basket_est_pct']:+.1f}" if r["basket_est_pct"] is not None else "-"
-                                lines.append(
-                                    f"{grp_tag},{t_short},{r['ret_1d']*100:+.2f},{est_s},{r['rs_20d']*100:+.1f},{r['rs_5d']*100:+.1f},{r['bias_10']*100:+.1f},{r['bias_50']*100:+.1f},{r['vr']:.2f},{r['st_code']}"
-                                )
-                        st.session_state["ai_brief_text"] = "\n".join(lines)
-                        st.session_state["ai_brief_lang"] = "text"
-                    else:
-                        # 人类阅读版 Markdown
-                        panic_txt = " [⚠️暴跌放量已折损]" if cn_details["is_panic_vol"] else ""
-                        tips_txt = "🟢破20MA松绑" if cn_details["tips_easing"] else "🔴站20MA高压"
-                        lines = [
-                            f"### 🏹 GSMI v2.6 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
-                            f"- **战时状态**: {banner_zone}",
-                            f"- **本土双核**: 活水 `{cn_score:.1f}` ({cn_score_delta:+.1f}) | 预计成交 `{eff_turnover:.2f}万亿`{panic_txt} | CNY `{latest.get('cny',0):.4f}` | ERP `+{cn_details['erp_bps']:.0f}bps`",
-                            f"- **全球底盘**: GSMI `{us_gsmi:.1f}` | NL `{latest['nl']:.2f}T` | 10Y TIPS `{latest['tips']:.2f}%` ({tips_txt}) | DXY `{latest['dxy']:.2f}` | HKD `{latest['hkd']:.4f}` | SOFR-IORB `{sofr_val:+.1f}bps ({sofr_label})` | VIX `{vix_val:.1f}` / MOVE `{move_val:.1f}` | FMS `{fms_cash}%`",
-                            f"- **港股阀门**: {cn_details['hk_valve']}",
-                        ]
-                        if pair_corr_str:
-                            lines.append(f"- **算电内战**: {pair_corr_str}")
-
-                        lines.append("\n**1. 核心观察池 (强制追踪 · 含四大权重净值校验)**")
-                        for w_name, w_tkr in MY_WATCHLIST:
-                            r = rec_map.get(w_tkr) or analyze_etf_unified(w_tkr, base_as300, ma_period=200, fetch_leader=False)
-                            if r:
-                                b_txt = f" | {r['basket_detail']}" if r['basket_detail'] != "-" else ""
-                                lines.append(f"- `{w_tkr}` {w_name} | 场内 `{r['ret_1d']*100:+.2f}%`{b_txt} | RS20 `{r['rs_20d']*100:+.1f}%` / RS5 `{r['rs_5d']*100:+.1f}%` | 10MA `{r['bias_10']*100:+.1f}%` / 20MA `{r['bias_20']*100:+.1f}%` / 50MA `{r['bias_50']*100:+.1f}%` | VR `{r['vr']:.2f}` | {r['micro_mirror']}")
-
-                        lines.append("\n**2. 20大行业 X光·领涨 Top 5 (按20日RS)**")
-                        for r in top5:
-                            dist_tag = f" (估{r['basket_est_pct']:+.1f}%⚠️)" if r["is_distorted"] else ""
-                            lines.append(f"- `{r['ticker']}` {r['sector_name'].split(' ')[1]} | 今日 `{r['ret_1d']*100:+.2f}%`{dist_tag} | RS20 `{r['rs_20d']*100:+.1f}%` / RS5 `{r['rs_5d']*100:+.1f}%` | 10MA `{r['bias_10']*100:+.1f}%` / 50MA `{r['bias_50']*100:+.1f}%` | VR `{r['vr']:.2f}` | {r['micro_mirror']}")
-
-                        lines.append("\n**3. 甜点/起跑候选**")
-                        if sweet_spots:
-                            for r in sweet_spots:
-                                lines.append(f"- `{r['ticker']}` {r['sector_name'].split(' ')[1]} | 今日 `{r['ret_1d']*100:+.2f}%` | 10MA `{r['bias_10']*100:+.1f}%` | VR `{r['vr']:.2f}` | {r['micro_mirror']}")
-                        else:
-                            lines.append("- 今日暂无标准水上回踩/真阳起跑标的")
-
-                        lines.append("\n**4. 警报异动 & 失血垫底 Bottom 3**")
-                        for r in warnings[:7]:
-                            lines.append(f"- [警报] `{r['ticker']}` {r['sector_name'].split(' ')[1]} | 今日 `{r['ret_1d']*100:+.2f}%` | 10MA `{r['bias_10']*100:+.1f}%` | VR `{r['vr']:.2f}` | {r['micro_mirror']}")
-                        for r in bot3:
-                            lines.append(f"- [垫底] `{r['ticker']}` {r['sector_name'].split(' ')[1]} | RS20 `{r['rs_20d']*100:+.1f}%` / RS5 `{r['rs_5d']*100:+.1f}%` | {r['fund_state']}")
-
-                        st.session_state["ai_brief_text"] = "\n".join(lines)
-                        st.session_state["ai_brief_lang"] = "markdown"
-
+                with st.spinner("正在极速聚合全市场 20 探头、两池晋升考卷与 PD 仓位方程..."):
+                    txt, lang = build_brief_payload(export_mode)
+                    st.session_state["ai_brief_text"] = txt
+                    st.session_state["ai_brief_lang"] = lang
             if "ai_brief_text" in st.session_state:
                 st.code(st.session_state["ai_brief_text"], language=st.session_state.get("ai_brief_lang", "text"))
 
     # ==============================================================================
-    # 9. 四大核心作战室 (极简清爽版)
+    # 10. 五大作战室 (前4个保持极简清爽 + 第5个为《投资宪法与AI交接中心》)
     # ==============================================================================
     tabs = st.tabs([
-        "🌊 1. 全球与本土宏观总闸",
+        "🌊 1. 宏观总闸与上帝视角",
         "🔭 2. 行业 ETF 全息 X光",
-        "🎯 3. 猎杀雷达与场外时机",
-        "⚖️ 4. 双雄对决与正交沙盘"
+        "🎯 3. 猎杀雷达与候补晋升",
+        "⚖️ 4. 双雄对决与正交沙盘",
+        "📜 5. 投资宪法与AI交接"
     ])
 
     # ------------------------------------------------------------------------------
-    # TAB 1: 全球与本土宏观总闸
+    # TAB 1: 宏观总闸与上帝视角 PD 驾驶舱
     # ------------------------------------------------------------------------------
     with tabs[0]:
-        nl_ma_last = float(df['nl'].rolling(20).mean().iloc[-1])
+        st.markdown("##### 🏛️ 上帝视角：三级水量生态与 PD 动态仓位驾驶舱")
+        ec1, ec2, ec3, ec4 = st.columns(4)
+        with ec1:
+            b_disp = f"{sum(1 for r in st.session_state['xray_records'] if r['bias_20']>=0)}/20 站上20MA" if "xray_records" in st.session_state else "点击Tab2刷新生态宽度"
+            st.markdown(f"<div class='eco-box'><div class='card-title'>📊 水量生态等级 (3日有效均量 {eco['to_3d']:.2f}T)</div><div class='card-val' style='font-size:17px;'>{eco['eco_label']}</div><div class='card-sub'>250日分位 P={eco['p_250']:.0f}% (有效 {eco['p_eff']:.0f}%) | {b_disp}</div></div>", unsafe_allow_html=True)
+        with ec2:
+            st.markdown(f"<div class='eco-box'><div class='card-title'>⚡ 微分突变监测 (J = 今日/20日中位)</div><div class='card-val' style='font-size:17px;'>{eco['shock_tag']}</div><div class='card-sub'>乘数 K_shock={eco['k_shock']:.2f} | 总预算 R={eco['r_total']:.1f}%</div></div>", unsafe_allow_html=True)
+        with ec3:
+            st.markdown(f"<div class='eco-box'><div class='card-title'>⚔️ 现役 Tier 1 ({t1_cfg['name']}) 动态仓位</div><div class='card-val' style='color:#00ffcc;'>目标 {t1_target_w:.0f}% <span style='font-size:14px;color:#aaa;'>(±8%死区)</span></div><div class='card-sub'>R1={eco['r1_budget']:.1f}% ÷ 3ATR({t1_atr3*100:.1f}%) | {t1_alive_tag}</div></div>", unsafe_allow_html=True)
+        with ec4:
+            t2_disp = f"解锁 ~{t2_ref_w:.0f}% (R2={eco['r2_budget']:.1f}%)" if eco["r2_budget"] > 0 else "🔒 候补锁定 0%"
+            st.markdown(f"<div class='eco-box'><div class='card-title'>🛡️ 新 Tier 1 扩容权限 & 现金后军</div><div class='card-val' style='font-size:17px;'>{t2_disp}</div><div class='card-sub'>💧 现金底线预留：<b>{cash_floor_w:.0f}%</b> (凯利硬顶: 单60%/双80%)</div></div>", unsafe_allow_html=True)
 
-        st.markdown("##### 🌐 第一轨：美元水源、重力与系统血压 (v2.6 平滑校准版)")
+        nl_ma_last = float(df['nl'].rolling(20).mean().iloc[-1])
+        st.markdown("##### 🌐 第一轨：美元水源、重力与系统血压")
         r1c1, r1c2, r1c3, r1c4 = st.columns(4)
         with r1c1:
             nl_dir = "🟢 扩张 (>20MA)" if latest['nl'] > nl_ma_last else "🔴 收缩 (<20MA)"
@@ -1172,29 +1365,23 @@ try:
             hkd_status = "🟢 港股吸金" if latest['hkd'] < 7.80 else ("🔴 离岸失血" if latest['hkd'] >= 7.82 else "🟡 偏紧")
             st.markdown(f"<div class='card-box'><div class='card-title'>💵 美元 (DXY) & 港元阀门</div><div class='card-val'>{latest['dxy']:.2f} <span style='font-size:15px;color:#aaa;'>/ HKD {latest['hkd']:.4f}</span></div><div class='card-sub'>{hkd_status} | 信用利差: {spread_val:.0f}bps</div></div>", unsafe_allow_html=True)
         with r1c4:
-            if is_real_shock:
-                bp_str = f"🚨 跨市场共振休克 ({sofr_label})"
-            elif is_pipe_friction:
-                bp_str = f"🟠 管网高压·未恐慌 ({sofr_label})"
-            elif sofr_val > 0:
-                bp_str = f"🟡 温和正压 ({sofr_label})"
-            else:
-                bp_str = f"🟢 负压安全 ({sofr_label})"
+            if is_real_shock: bp_str = f"🚨 跨市场共振休克 ({sofr_label})"
+            elif is_pipe_friction: bp_str = f"🟠 管网高压·未恐慌 ({sofr_label})"
+            elif sofr_val > 0: bp_str = f"🟡 温和正压 ({sofr_label})"
+            else: bp_str = f"🟢 负压安全 ({sofr_label})"
             st.markdown(f"<div class='card-box'><div class='card-title'>🩸 系统血压 (SOFR-IORB)</div><div class='card-val'>{sofr_val:+.1f} bps</div><div class='card-sub'>{bp_str} | VIX {vix_val:.1f} / MOVE {move_val:.1f}</div></div>", unsafe_allow_html=True)
 
         st.markdown("##### 🏮 第二轨：本土活水、在岸汇率与港股松绑开关")
         r2c1, r2c2, r2c3, r2c4 = st.columns(4)
         with r2c1:
-            if cn_details["is_panic_vol"]:
-                vol_tag = "⚠️ 恐慌暴跌放量(已折损)"
-            else:
-                vol_tag = "🔥 投机起风区" if eff_turnover >= 1.85 else ("⚖️ 存量温饱区" if eff_turnover >= 1.45 else "❄️ 枯水窒息")
+            if cn_details["is_panic_vol"]: vol_tag = "⚠️ 恐慌暴跌放量(已折损)"
+            else: vol_tag = "🔥 L3溢出水位" if eco["eco_code"] in ("L3", "OH") else ("⚖️ L2存量单核" if eco["eco_code"] == "L2" else "❄️ L1枯水")
             cny_val = float(latest.get('cny', 6.70))
             mode_tag = "手动" if cn_turnover_manual > 0 else report.get("CN_Turnover", "U型折算").replace("✅", "").strip("()")
             st.markdown(f"<div class='card-box'><div class='card-title'>🌊 A股成交({mode_tag}) & 在岸CNY</div><div class='card-val'>{eff_turnover:.2f}万亿 <span style='font-size:15px;color:#00ffcc;'>| {cny_val:.4f}</span></div><div class='card-sub'>{vol_tag} | ERP: +{cn_details['erp_bps']:.0f}bps</div></div>", unsafe_allow_html=True)
         with r2c2:
             hsi_val = float(latest.get('hsi', 0))
-            st.markdown(f"<div class='card-box'><div class='card-title'>🇭🇰 港股松绑阀门 (恒指 {hsi_val:,.0f})</div><div class='card-val' style='font-size:15px;margin-top:4px;'>{cn_details['hk_valve']}</div><div class='card-sub'>绿灯条件：TIPS&lt;20MA + HKD&lt;7.82 + 恒指&gt;20MA</div></div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='card-box'><div class='card-title'>🇭🇰 港股松绑阀门 (恒指 {hsi_val:,.0f})</div><div class='card-val' style='font-size:15px;margin-top:4px;'>{cn_details['hk_valve']}</div><div class='card-sub'>绿灯：TIPS&lt;20MA + HKD&lt;7.82 + 恒指&gt;20MA</div></div>", unsafe_allow_html=True)
         with r2c3:
             cg_ma = float(df['cg_ratio'].rolling(200).mean().iloc[-1])
             cg_str = "🟢 站上200MA (实体复苏)" if latest['cg_ratio'] > cg_ma else "🟡 低于200MA (减速防御)"
@@ -1344,22 +1531,27 @@ try:
                     st.session_state["xray_df"] = res_df
 
         if "xray_df" in st.session_state:
+            recs_cur = st.session_state.get("xray_records", [])
+            n_above20 = sum(1 for r in recs_cur if r["bias_20"] >= 0)
+            b_ratio = (n_above20 / max(len(recs_cur), 1)) * 100.0
+            b_label = "🟩 L3宽度(全面溢出)" if b_ratio > 65 else ("🟨 L2宽度(结构分化)" if b_ratio >= 35 else "🟦 L1宽度(寒冬收缩)")
+            st.info(f"🌐 **20 大行业生态宽度体检**：**{n_above20} / {len(recs_cur)} ({b_ratio:.0f}%)** 板块站上 20MA → **{b_label}**")
             st.dataframe(
                 apply_table_style(st.session_state["xray_df"], color_xray_cell, ['今日涨跌', '二维资金状态', '微观量价照妖镜']),
-                use_container_width=True, height=720
+                use_container_width=True, height=700
             )
-            st.caption("注：仅当场内 ETF 发生涨停/折溢价失真时，『今日涨跌』才会亮出 `(估X%⚠️)`；『🧱无量反抽20MA遇阻』代表下方缩量反弹撞压，严禁当成回踩支撑误买。")
+            st.caption("注：仅当场内 ETF 发生涨停/折溢价失真时，『今日涨跌』才会亮出 `(估X%⚠️)`；『🧱无量反抽20MA遇阻』严禁误当回踩支撑。")
         else:
             st.info("👆 点击上方按钮执行扫描（腾讯直连，通常 3~5 秒完成）。")
 
     # ------------------------------------------------------------------------------
-    # TAB 3: 猎杀雷达与场外时机
+    # TAB 3: 猎杀雷达与 Tier 1 Candidates 晋升体检表
     # ------------------------------------------------------------------------------
     with tabs[2]:
         st.subheader("🎯 猎杀雷达：场外 15:00 前时机与龙头扳机")
         ma_period = st.radio("🔭 主引力均线焦距", options=[20, 50, 60, 120, 200], index=4, horizontal=True)
 
-        default_snipers = ['159558.SZ', '513050.SS', '516620.SS', '159992.SZ', '512400.SS', '159870.SZ']
+        default_snipers = ['159558.SZ', '159992.SZ', '513050.SS', '159530.SZ', '516620.SS', '515880.SS']
         sniper_cols = st.columns(6)
         sniper_tickers, manual_ma = [], {}
         for i in range(6):
@@ -1369,10 +1561,8 @@ try:
                     parts = val.split(":")
                     tkr = parts[0].strip()
                     sniper_tickers.append(tkr)
-                    try:
-                        manual_ma[tkr] = float(parts[1].strip())
-                    except Exception:
-                        pass
+                    try: manual_ma[tkr] = float(parts[1].strip())
+                    except Exception: pass
                 else:
                     sniper_tickers.append(val.strip())
 
@@ -1380,7 +1570,7 @@ try:
         for t in sniper_tickers:
             res = analyze_etf_unified(t, base_as300, ma_period=ma_period, manual_ma_val=manual_ma.get(t), fetch_leader=True)
             if res is None:
-                sniper_rows.append({"标的": t, "数据": "❌", "场内涨跌": "-", "权重估": "-", "10MA / 20MA": "-", "50MA": "-", "智能VR": "-", "🔔 龙头扳机": "-", "场外15:00前时机指令": "❌ 数据不足"})
+                sniper_rows.append({"标的": t, "数据": "❌", "场内涨跌": "-", "权重估": "-", "10MA / 20MA": "-", "50MA": "-", "3×ATR": "-", "智能VR": "-", "🔔 龙头扳机": "-", "场外15:00前时机指令": "❌ 数据不足"})
             else:
                 vr_s = f"{res['vr']:.2f}*" if res['is_extrap'] else f"{res['vr']:.2f}"
                 sniper_rows.append({
@@ -1389,6 +1579,7 @@ try:
                     "权重估": res["basket_short"],
                     "10MA / 20MA": f"{res['bias_10']*100:+.1f}% / {res['bias_20']*100:+.1f}%",
                     "50MA": f"{res['bias_50']*100:+.1f}%",
+                    "3×ATR": f"{res['atr3_pct']*100:.1f}%",
                     "智能VR": vr_s, "🔔 龙头扳机": res["leader_str"],
                     "场外15:00前时机指令": res["otc_cmd"]
                 })
@@ -1406,8 +1597,27 @@ try:
                         st.markdown(f"- {bd}")
 
         st.write("---")
+        st.subheader("🔭 Tier 1 Candidates 晋升体检表 (未考过晋升考卷，永远 0% 仓位！)")
+        st.caption(f"当前生态：{eco['eco_label']} | 老 Tier 1 ({t1_cfg['name']}) 体检：{t1_alive_tag} | 晋升硬门槛：L3生态 + 站稳50MA + RS20进前5 + 正交(<0.65) + 真实产业质变。")
+
+        recs_cached = st.session_state.get("xray_records", [])
+        rs_rank_cached = {r["ticker"]: i + 1 for i, r in enumerate(sorted(recs_cached, key=lambda x: x["rs_20d"], reverse=True))}
+        rec_map_cached = {r["ticker"]: r for r in recs_cached}
+        cand_rows_ui, _ = evaluate_candidates_pool(rec_map_cached, rs_rank_cached)
+        if cand_rows_ui:
+            cand_df_show = pd.DataFrame(cand_rows_ui).drop(columns=["入选原因与触发/证伪逻辑"])
+            st.dataframe(
+                apply_table_style(cand_df_show, color_xray_cell, ['晋升体检状态']),
+                use_container_width=True
+            )
+            with st.expander("📝 查看每只 Candidate 入选原因与触发/证伪条件", expanded=False):
+                st.markdown(f"- **⚔️ 现役 Tier 1 · {t1_cfg['name']} (`{t1_cfg['ticker']}`)**：{t1_cfg['reason']} **{t1_cfg['trigger_exit']}**")
+                for c in TIER1_CANDIDATES:
+                    st.markdown(f"- **{c['name']} (`{c['ticker']}`)**：{c['reason']} **{c['trigger_exit']}**")
+
+        st.write("---")
         st.markdown("#### 🔍 单项代理标的均线 (10/20/50/200MA) 与相对沪深300 RS 双轨透视")
-        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v26")
+        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v30")
         if audit_ticker:
             clean_tkr = audit_ticker.strip()
             a_res = analyze_etf_unified(clean_tkr, base_as300, ma_period=200, fetch_leader=False)
@@ -1419,7 +1629,7 @@ try:
 
                 p_col1, p_col2 = st.columns(2)
                 with p_col1:
-                    st.markdown(f"##### 📈 {clean_tkr} 价格与均线 (智能VR: {vr_tag} | {a_res['fresh_tag']})")
+                    st.markdown(f"##### 📈 {clean_tkr} 价格与均线 (智能VR: {vr_tag} | 3ATR: {a_res['atr3_pct']*100:.1f}%)")
                     fig_p = go.Figure()
                     fig_p.add_trace(go.Scatter(x=a_close.index[-180:], y=a_close.tail(180), name="收盘/现价", line=dict(color='#00ffcc', width=2.5)))
                     fig_p.add_trace(go.Scatter(x=a_close.index[-180:], y=a_close.rolling(10).mean().tail(180), name="10MA", line=dict(color='#FFD700', width=1.5, dash='dot')))
@@ -1448,22 +1658,22 @@ try:
         preset_mode = st.radio(
             "⚡ 快捷风格抽血对决：",
             [
-                "1. 奇正核心对决：半导体设备 (159558.SZ) vs 中概互联 (513050.SS)",
-                "2. 科技内外循环：半导体设备 (159558.SZ) vs 费城半导体 (SOXX)",
-                "3. 算电基建内战：储能电池 (159566.SZ) vs 电网设备 (159326.SZ)",
-                "4. 内需与科技对决：消费白酒 (512690.SS) vs 半导体设备 (159558.SZ)",
+                "1. 正兵 vs 候补1：半导体设备 (159558.SZ) vs 纯创新药 (159992.SZ)",
+                "2. 正兵 vs 候补2：半导体设备 (159558.SZ) vs 中概互联 (513050.SS)",
+                "3. 同源风险体检：半导体设备 (159558.SZ) vs 人形机器人 (159530.SZ)",
+                "4. 科技内外循环：半导体设备 (159558.SZ) vs 费城半导体 (SOXX)",
                 "5. 自由定制对决：手动输入任意两个代码"
             ],
             horizontal=False
         )
 
         preset_dict = {
-            "1.": ("159558.SZ", "513050.SS", "现役正兵·半导体设备", "预备正兵·中概互联"),
-            "2.": ("159558.SZ", "SOXX", "国产半导体设备", "美股费城半导体"),
-            "3.": ("159566.SZ", "159326.SZ", "储能电池", "电网设备"),
-            "4.": ("512690.SS", "159558.SZ", "消费白酒", "半导体设备")
+            "1.": ("159558.SZ", "159992.SZ", "现役T1·半导体设备", "候补T1·纯创新药"),
+            "2.": ("159558.SZ", "513050.SS", "现役T1·半导体设备", "候补T1·中概互联"),
+            "3.": ("159558.SZ", "159530.SZ", "半导体设备", "人形机器人(查同源性)"),
+            "4.": ("159558.SZ", "SOXX", "国产半导体设备", "美股费城半导体")
         }
-        def_a, def_b, name_a, name_b = preset_dict.get(preset_mode[:2], ("159558.SZ", "513050.SS", "标的 A", "标的 B"))
+        def_a, def_b, name_a, name_b = preset_dict.get(preset_mode[:2], ("159558.SZ", "159992.SZ", "标的 A", "标的 B"))
 
         col_ab1, col_ab2 = st.columns(2)
         ticker_a = col_ab1.text_input(f"⚔️ 对决方 A ({name_a})", value=def_a)
@@ -1497,10 +1707,10 @@ try:
                     st.plotly_chart(fig_ab, use_container_width=True)
 
         st.write("---")
-        st.subheader("🕸️ 跨产业正交沙盘：相关性防坍塌体检")
+        st.subheader("🕸️ 两池正交体检：相关性防坍塌矩阵 (<0.65 可双核扩仓，≥0.70 共享上限)")
         col_p1, col_p2 = st.columns(2)
-        off_input = col_p1.text_input("⚔️ 正兵与预备正兵 (逗号分隔)", value="159558.SZ, 513050.SS")
-        def_input = col_p2.text_input("🔭 备选与奇兵观察池 (逗号分隔)", value="516620.SS, 159992.SZ, 512400.SS, 159870.SZ, 159326.SZ")
+        off_input = col_p1.text_input("⚔️ 现役 Tier 1", value="159558.SZ")
+        def_input = col_p2.text_input("🔭 Tier 1 Candidates (逗号分隔)", value="159992.SZ, 513050.SS, 159530.SZ, 516620.SS")
 
         off_list = [x.strip() for x in off_input.split(",") if x.strip()]
         def_list = [x.strip() for x in def_input.split(",") if x.strip()]
@@ -1519,11 +1729,115 @@ try:
                     colorscale='RdBu', zmin=-1, zmax=1,
                     text=np.round(corr_m.values, 2), texttemplate="%{text}"
                 ))
-                fig_corr.update_layout(height=360, template="plotly_dark", margin=dict(l=10, r=10, t=20, b=10))
+                fig_corr.update_layout(height=340, template="plotly_dark", margin=dict(l=10, r=10, t=20, b=10))
                 st.plotly_chart(fig_corr, use_container_width=True)
+
+    # ------------------------------------------------------------------------------
+    # TAB 5: 📜 投资宪法与 AI 换对话交接中心
+    # ------------------------------------------------------------------------------
+    with tabs[4]:
+        st.subheader("📜 投资宪法与 AI 换对话传承中心")
+        st.caption("把代码里看不见的交易哲学、政策打分标准、两池选标原因与外部协作规则固化在此；Google AI Studio 换新对话时，点下方按钮一键导出首楼交接包，3 秒 100% 恢复默契。")
+
+        if st.button("🚀 一键生成《Google AI Studio 新对话冷启动交接包》(宪法 + 今日实时快照)", use_container_width=True, type="primary"):
+            with st.spinner("正在打包投资宪法、两池逻辑与今日实时 #GSMI3.0 快照..."):
+                compact_snap, _ = build_brief_payload("⚡ AI 极简协议版")
+                fence = "`" * 3
+                pool_md_lines = [
+                    f"- **现役 Tier 1 · {t1_cfg['name']} (`{t1_cfg['ticker']}`)**：{t1_cfg['reason']} {t1_cfg['trigger_exit']}"
+                ]
+                for c in TIER1_CANDIDATES:
+                    role_tag = "纯事件奇兵(永不转正)" if c["role"] == "EVENT_SPEC" else "Tier 1 Candidate(未晋升0%)"
+                    pool_md_lines.append(f"- **{role_tag} · {c['name']} (`{c['ticker']}`)**：{c['reason']} {c['trigger_exit']}")
+
+                handover_md = "\n".join([
+                    "# 🏹 GSMI v3.0 投资宪法与新对话交接包 (请严格按此协作)",
+                    "",
+                    "## 1. 投资者画像与 AI 协作角色",
+                    "- **载体与节奏**：仅操作**场外指数/联接基金**（不持场内ETF），每天 **14:30–15:00** 做最终申赎决策；严守 **7个自然日 1.5% 惩罚性赎回费** 约束；偏好 **3个月+ 中线波段**。",
+                    "- **性格与 AI 刹车职责**：属高认知驱动型“重拳猎手”（逻辑闭环后易冲动快速下重注）。AI 必须担任**冷静首席风险官 & 反方魔鬼代言人**——主动挑刺、核查场外资金流与政策含金量、严防突破单点上限或“为了买而买”。",
+                    "- **系统底线**：绝弃“假防守”与“凑数仓”，只做心理零疑虑的主线；其余资金老实留纯现金。",
+                    "",
+                    "## 2. 《政策/事件含金量 10 秒心算表》(总分 10 分)",
+                    "- **① 看谁掏钱 / 实质流动性力度 (4.0分)**：真金白银落地/放水停水 vs 口头表态；",
+                    "- **② 第几次说 / 边际意外度 (3.0分)**：措辞首次升级/打破市场悲观定价 vs 老调重弹；",
+                    "- **③ 股价与水位在哪 (3.0分)**：缩量地量冰点 vs 盘中/前期已抢跑透支。",
+                    "- **历史校准锚**：`8.0/10` = 2026.11.27 国常会(三个第一次+国家队兜底+1.22T冰点→引爆2.02T放量不回头)；`6.8/10` = 2026.12.7 政治局会议(强延续偏暖但无超常规发钱新词→缩量震荡)。**硬门槛：`≥ 8.0 分` 才足以触发缩量市直接放量不回头的 30% 例外！**",
+                    "",
+                    "## 3. 《上帝视角 · 三级水量 + PD 动态仓位 + 两池宪法》",
+                    f"- **自适应水量分界**：用近 250 日有效成交额滚动分位数 `P`（暴跌日量能×0.6折算）+ 突变微分 `J=今日/20日中位` + 20探头站上20MA宽度。",
+                    f"  - `L1 (<P30)`：枯水冻结开新仓；`L2 (P30~P70)`：单核真龙，**仅做唯一现役 Tier 1**（基准预算 R1={r_max_l2:.1f}% → 约50%仓位）；`L3 (P70~P92)`：增量溢出，总预算扩至 R_total={r_max_l3:.1f}%；`>P92`：天量狂热倒勾反向呼气。",
+                    "- **PD 突变处理**：底部真阳起爆(`P<50, J≥1.35, 涨≥1.5%`)→`P+20`破格加速；恐慌暴跌放量(`J≥1.25, 大跌`)→`×0.65`熔断刹车；高位天量滞涨(`P>80, J≥1.45`)→`×0.75`呼气。",
+                    "- **仓位总方程**：`W = min(R(P_eff) × K_shock / (3×ATR14), 硬顶)`。单一Tier 1凯利硬顶 `60%`，正交双Tier 1(`corr<0.65`)联合硬顶 `80%`，同源双Tier 1(`corr≥0.70`)共享 `60%` 硬顶；执行 **`±8%` 场外调仓死区**。",
+                    "- **两池晋升铁律（废弃模糊 Tier 2！）**：候补池永远 `0%` 仓位，绝不因大盘到 L3 就硬买半成品！仅当 Candidate 发生**真实产业/政策/财报质变 + 站稳50MA + RS20进前5**晋升为“新 Tier 1”时才扩仓（须先检验老 Tier 1 存活完好；若老 Tier 1 破位则是新老更替而非扩仓；纯放水普涨L3绝不硬造假主线）。",
+                    "",
+                    "## 4. 当前现役正兵 & 候补池入选逻辑与开关",
+                    *pool_md_lines,
+                    "",
+                    "## 5. AI 必须联网补齐的 4 大场外雷达 (工具抓不到的信息)",
+                    "1. **政策与 RMB/HKD 范式转移日历**：1月香港AFF / 2.24香港预算案 / 3月两会 / 6月陆家嘴 / 2027.7.1回归30周年(港股通人民币柜台目标) + 央行7天离岸人民币投标与中间价。",
+                    "2. **真实资金面穿透**：交易所 T+1 ETF 份额申赎、盘中个股主力资金流、南向港股通明细、中概在港发债规模/债种(点心债vs可转债CB)/FCF对比。",
+                    "3. **全球宏观旁证**：美联储/日央行议息、WTI油价与全球PMI、美国非农/CPI。",
+                    "4. **全球 AI 产业三把风向标**：杰文斯悖论(Token总增速 vs 降价)、云巨头 FCF 拐点、AI for Science(新药三期临床/记忆与可靠性架构破壁)。",
+                    "",
+                    "## 6. 今日最新工具快照 (#GSMI3.0)",
+                    f"{fence}text",
+                    compact_snap,
+                    fence,
+                    "",
+                    "请确认已完全消化以上宪法、标的逻辑与今日快照，准备进入 14:30 尾盘实战讨论。"
+                ])
+                st.session_state["handover_pkg"] = handover_md
+
+        if "handover_pkg" in st.session_state:
+            st.code(st.session_state["handover_pkg"], language="markdown")
+
+        st.markdown("---")
+        col_c1, col_c2 = st.columns(2)
+        with col_c1:
+            st.markdown("""
+            ### 🧮 一、《政策/事件含金量 10 秒心算表》
+            * **1. 看谁掏钱 / 实质流动性力度（4.0 分）**：真金白银财政/央妈/国家队落地，还是口头鼓励？
+            * **2. 第几次说 / 边际意外度（3.0 分）**：首次语言升级、击穿悲观共识，还是老调重弹？
+            * **3. 股价与水位在哪（3.0 分）**：缩量地量冰点，还是盘中/前期已抢跑透支？
+            * **📌 历史校准锚**：
+              * **`8.0 / 10`（硬门槛！）**：`2026.11.27` 国常会（三个第一次 + 国家队兜底 + 1.22T冰点）→ 直接引爆放量至 `2.02T → 2.34T`，不给低位！
+              * **`6.8 / 10`**：`2026.12.7` 政治局会议（强延续偏暖、无超常规发钱新词）→ 无法引爆增量，维持缩量震荡。
+              * **结论**：只有 **`≥ 8.0 分`** 的核弹级事件，才能打破缩量惯性触发 30% 不回头例外！
+
+            ---
+            ### 🏛️ 二、上帝视角 PD 仓位与两池铁律
+            * **总控方程**：`W = min( R(P_eff) × K_shock / (3×ATR14), 凯利硬顶 )`
+            * **四段水量演化**：`L1 (<P30)` 枯水冻结 → `L2 (P30~P70)` 单核唯一 Tier 1 → `L3 (P70~P92)` 解锁正交新 Tier 1 → `>P92` 天量反身性倒勾呼气。
+            * **两池铁律（废弃模糊 Tier 2）**：
+              1. 候补池永远 **`0%` 仓位**，绝不因大盘到 L3 就买未证明自己的半成品；
+              2. 仅当 Candidate 发生 **真实产业/政策/财报质变 + 站稳 50MA + RS20 进前 5** 晋升为“新 Tier 1”才扩仓；
+              3. **双检红线**：扩仓前先验老 Tier 1 存活完好（破位则置换不扩仓）；同源高相关（`≥0.70`）共享 `60%` 硬顶，正交双核（`<0.65`）合计硬顶 `80%`；执行 **`±8%` 场外调仓死区**。
+            """)
+
+        with col_c2:
+            st.markdown("### 🎯 三、两池标的入选逻辑与证伪/晋升开关")
+            st.markdown(f"**⚔️ 现役 Tier 1 · {t1_cfg['name']} (`{t1_cfg['ticker']}`)**")
+            st.markdown(f"- **入选原因**：{t1_cfg['reason']}")
+            st.markdown(f"- **清仓红线**：{t1_cfg['trigger_exit']}")
+            st.markdown("---")
+            for c in TIER1_CANDIDATES:
+                icon_r = "⚡ 纯事件奇兵" if c["role"] == "EVENT_SPEC" else "🔭 候补 Tier 1"
+                st.markdown(f"**{icon_r} · {c['name']} (`{c['ticker']}`)**")
+                st.markdown(f"- **入选原因**：{c['reason']}")
+                st.markdown(f"- **晋升/风控**：{c['trigger_exit']}")
+
+            st.markdown("---")
+            st.markdown("""
+            ### 🔭 四、场外 AI 协作雷达（工具之外必查 4 件事）
+            1. **RMB/HKD 范式转移日历**：`1月` 香港AFF → `2.24` 香港预算案 → `3月` 两会 → `6月` 陆家嘴论坛 → **`2027.7.1前`** 回归30周年（港股通人民币柜台目标）。
+            2. **真资金流穿透**：交易所 T+1 ETF 份额申赎、主力资金净流入、南向个股明细、中概在港发债（点心债 vs 可转债 CB 砸盘 + 发债/FCF比）。
+            3. **全球宏观周期旁证**：美联储/日央行议息、WTI油价与全球PMI、美国非农/CPI。
+            4. **AI 产业三把趋势风向标**：杰文斯悖论（Token总增速×降价）、云巨头 FCF 拐点、AI for Science（首批AI新药三期读出 / 在线记忆与长程可靠性突破）。
+            """)
 
 except Exception as e:
     st.error(f"系统运行中发生错误: {e}")
 
 st.markdown("---")
-st.caption("🏹 GSMI Dual-Core v2.6 | 平滑双核 · TIPS20MA拐点 · 暴跌量能折损 · 20MA方向辨识 · AI极简省流协议")
+st.caption("🏹 GSMI Dual-Core v3.0 | 上帝视角三级水量 · PD动态仓位 · 两池晋升考卷 · 投资宪法与一键AI传承")
