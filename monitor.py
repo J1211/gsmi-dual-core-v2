@@ -55,7 +55,7 @@ TIER1_CANDIDATES = [
 # ==============================================================================
 # 1. 界面配置与视觉主题
 # ==============================================================================
-st.set_page_config(page_title="GSMI v3.2 | 上帝视角双核作战系统", layout="wide")
+st.set_page_config(page_title="GSMI v3.2.1 | 上帝视角双核作战系统", layout="wide")
 
 st.markdown("""
     <style>
@@ -91,7 +91,7 @@ if bj_now_global.weekday() < 5:
 else:
     cutoff_str = f"📅 北京时间 {bj_now_global.strftime('%Y-%m-%d %H:%M')} | 周末复盘模式"
 
-st.title("🏹 GSMI Dual-Core v3.2 | 上帝视角双核作战系统")
+st.title("🏹 GSMI Dual-Core v3.2.1 | 上帝视角双核作战系统")
 st.caption(cutoff_str)
 
 status_placeholder = st.empty()
@@ -141,7 +141,7 @@ if not fred_key:
     st.stop()
 
 # ==============================================================================
-# 3. 核心映射字典：行业探头(含船舶/稀土/器械/影视) / 龙头映射 / 四大权重净值篮子
+# 3. 核心映射字典：24 大行业探头 / 龙头映射 / 四大权重净值篮子
 # ==============================================================================
 SECTOR_MAP = {
     "🔬 半导体设备 (国产扩产)": "159558.SZ",
@@ -259,7 +259,7 @@ def get_intraday_multiplier(last_bar_date_obj, is_cn_market=True):
     return 1.0, False
 
 # ==============================================================================
-# 4. 极速防卡死数据引擎 (全硬超时 + 批量盘口 + 线程池并发)
+# 4. 极速防卡死数据引擎 (v3.2.1 强化成交历史兜底 + 周末隔离)
 # ==============================================================================
 @st.cache_data(ttl=300)
 def fetch_all_realtime_quotes():
@@ -270,7 +270,7 @@ def fetch_all_realtime_quotes():
     if not all_syms:
         return res
     try:
-        r = requests.get("https://qt.gtimg.cn/q=" + ",".join(all_syms), headers=TX_HEADERS, timeout=4)
+        r = requests.get("https://qt.gtimg.cn/q=" + ",".join(all_syms), headers=TX_HEADERS, timeout=4.5)
         if r.status_code != 200:
             return res
         text = r.content.decode("gbk", errors="ignore")
@@ -321,7 +321,7 @@ def get_leader_fast_str(ticker, q_map):
 
 def fetch_tx_live_quote(tx_sym):
     try:
-        r = requests.get(f"https://qt.gtimg.cn/q={tx_sym}", headers=TX_HEADERS, timeout=3.5)
+        r = requests.get(f"https://qt.gtimg.cn/q={tx_sym}", headers=TX_HEADERS, timeout=4)
         if r.status_code != 200 or '="' not in r.text:
             return None
         body = r.content.decode("gbk", errors="ignore").split('="')[1].split('"')[0]
@@ -347,27 +347,29 @@ def fetch_tx_live_quote(tx_sym):
     except Exception:
         return None
 
-def fetch_tx_kline(tx_sym, count=260, adjust="qfq"):
-    try:
-        url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{count},{adjust}"
-        r = requests.get(url, headers=TX_HEADERS, timeout=4.5)
-        if r.status_code != 200:
-            return pd.DataFrame()
-        node = r.json().get("data", {}).get(tx_sym, {})
-        if not isinstance(node, dict):
-            return pd.DataFrame()
-        rows = node.get("qfqday") or node.get("day") or []
-        clean_rows = [row[:6] for row in rows if isinstance(row, list) and len(row) >= 6]
-        if not clean_rows:
-            return pd.DataFrame()
-        df = pd.DataFrame(clean_rows, columns=["Date", "Open", "Close", "High", "Low", "Volume"])
-        df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
-        df = df.dropna(subset=["Date"]).set_index("Date").sort_index()
-        for col in ["Open", "High", "Low", "Close", "Volume"]:
-            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
-        return df[["Open", "High", "Low", "Close", "Volume"]].loc[lambda x: ~x.index.duplicated(keep="last")]
-    except Exception:
-        return pd.DataFrame()
+def fetch_tx_kline(tx_sym, count=260, adjust="qfq", retries=2):
+    url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={tx_sym},day,,,{count},{adjust}"
+    for _ in range(retries):
+        try:
+            r = requests.get(url, headers=TX_HEADERS, timeout=6.5)
+            if r.status_code != 200:
+                continue
+            node = r.json().get("data", {}).get(tx_sym, {})
+            if not isinstance(node, dict):
+                continue
+            rows = node.get("qfqday") or node.get("day") or []
+            clean_rows = [row[:6] for row in rows if isinstance(row, list) and len(row) >= 6]
+            if not clean_rows:
+                continue
+            df = pd.DataFrame(clean_rows, columns=["Date", "Open", "Close", "High", "Low", "Volume"])
+            df["Date"] = pd.to_datetime(df["Date"], errors="coerce")
+            df = df.dropna(subset=["Date"]).set_index("Date").sort_index()
+            for col in ["Open", "High", "Low", "Close", "Volume"]:
+                df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+            return df[["Open", "High", "Low", "Close", "Volume"]].loc[lambda x: ~x.index.duplicated(keep="last")]
+        except Exception:
+            continue
+    return pd.DataFrame()
 
 def _fetch_etf_uncached(ticker, days=260):
     tkr_clean = ticker.strip()
@@ -377,7 +379,7 @@ def _fetch_etf_uncached(ticker, days=260):
 
     tx_sym = to_tx_symbol(tkr_clean)
     if tx_sym:
-        df_tx = fetch_tx_kline(tx_sym, count=days, adjust="qfq")
+        df_tx = fetch_tx_kline(tx_sym, count=days, adjust="qfq", retries=2)
         if not df_tx.empty and len(df_tx) >= 20:
             qt = fetch_tx_live_quote(tx_sym)
             src_tag = "TX_Hist"
@@ -433,7 +435,7 @@ def fetch_tickers_parallel(tickers_tuple, days=260):
         for fut in as_completed(fut_map):
             t = fut_map[fut]
             try:
-                out[t] = fut.result(timeout=10)
+                out[t] = fut.result(timeout=12)
             except Exception:
                 out[t] = (pd.DataFrame(), "FAIL")
     return out
@@ -459,10 +461,14 @@ def get_cn_turnover_live_split():
         pass
     return None, None, None
 
-def build_real_cn_turnover_series(index_dates):
+def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
+    """
+    v3.2.1 强化版：优先使用腾讯 sh000001+sz399001 真实历史量价；
+    若偶发超时，再用沪深300真实量价波形锚定今日总额，彻底杜绝返回平直常数导致 P250=100！
+    """
     sh_qt, sz_qt, live_src = get_cn_turnover_live_split()
-    sh_df = fetch_tx_kline("sh000001", count=350, adjust="")
-    sz_df = fetch_tx_kline("sz399001", count=350, adjust="")
+    sh_df = fetch_tx_kline("sh000001", count=350, adjust="", retries=2)
+    sz_df = fetch_tx_kline("sz399001", count=350, adjust="", retries=2)
 
     if sh_qt and sz_qt and not sh_df.empty and not sz_df.empty:
         common = sh_df.index.intersection(sz_df.index)
@@ -493,12 +499,21 @@ def build_real_cn_turnover_series(index_dates):
         live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
         mult_live, is_ext_live = get_intraday_multiplier(sh_qt["date"], is_cn_market=True)
         est_amt = round(live_raw * mult_live, 2) if is_ext_live else round(live_raw, 2)
+
+        # 用 510300 历史成交波形锚定今日真实总额，绝不轻易退化成平直常数！
+        if fallback_amt_300 is not None and fallback_amt_300.dropna().nunique() > 30:
+            fb_s = fallback_amt_300.ffill().bfill()
+            last_fb = float(fb_s.iloc[-1])
+            if last_fb > 0:
+                shaped = (fb_s * (est_amt / last_fb)).clip(0.8, 3.8).round(2)
+                return shaped, f"⚠️({live_src}_Live+300Shape)"
+
         return pd.Series(est_amt, index=index_dates), f"⚠️({live_src}_LiveOnly)"
 
     return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"
 
 # ==============================================================================
-# 5. 统一微观量价与时机信号引擎
+# 5. 统一微观量价与时机信号引擎 (v3.2.1 严格按 Target 交易日对齐基准，不受节假日/BTC污染)
 # ==============================================================================
 def calc_smart_vr(vol_series, is_cn_market=True):
     if len(vol_series) < 6:
@@ -549,9 +564,14 @@ def analyze_etf_from_df(ticker, raw_df, src_tag, base_close_series, q_map, ma_pe
     else:
         fresh_tag = f"{last_bar_dt.strftime('%m-%d')}"
 
-    df_merge = pd.DataFrame({'Target': s_close, 'Base': base_close_series}).ffill().dropna()
-    if len(df_merge) >= 25:
-        rs_curve = df_merge['Target'] / df_merge['Base']
+    # v3.2.1 严格将基准投影到 Target 自身的真实交易日序列，绝不被周末或外盘假日拉偏 RS 窗口！
+    base_aligned = (
+        base_close_series.reindex(base_close_series.index.union(s_close.index))
+        .sort_index().ffill().reindex(s_close.index).dropna()
+    )
+    common_idx = s_close.index.intersection(base_aligned.index)
+    if len(common_idx) >= 25:
+        rs_curve = s_close.loc[common_idx] / base_aligned.loc[common_idx]
         rs_20d = float((rs_curve.iloc[-1] / rs_curve.iloc[-20]) - 1.0)
         rs_10d = float((rs_curve.iloc[-1] / rs_curve.iloc[-10]) - 1.0)
         rs_5d = float((rs_curve.iloc[-1] / rs_curve.iloc[-5]) - 1.0)
@@ -776,6 +796,14 @@ def fetch_and_sync_data(api_key_str):
         for k in yf_sym_map:
             status_report[k.upper()] = "❌"
 
+    # 将 BTC 剥离出主表索引，彻底消除周六周日污染！
+    btc_raw_s = yf_dict.pop('btc', pd.Series(dtype='float64'))
+    btc_pos_days = 14
+    if not btc_raw_s.empty:
+        btc_ret = btc_raw_s.pct_change().dropna() * 100
+        btc_pos_days = int((btc_ret.tail(28) > 0).sum())
+    sofr_meta["btc_pos_days"] = btc_pos_days
+
     cn_proxies = {"AS300": "510300.SS", "ChiNext": "159915.SZ", "DivLowVol": "512890.SS"}
     cn_raw_map = {}
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -811,6 +839,7 @@ def fetch_and_sync_data(api_key_str):
 
     df = pd.DataFrame({**data_dict, **yf_dict})
     df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+    df = df[df.index.weekday < 5]  # v3.2.1 严格剔除所有周末日历行
     df = df.sort_index().loc[pd.Timestamp(start.date()):pd.Timestamp(end.date())]
     for v_col in ['as300_vol', 'chinext_vol']:
         if v_col in df.columns:
@@ -830,12 +859,12 @@ def fetch_and_sync_data(api_key_str):
         if 'us10y' in df.columns and 'us2y' in df.columns:
             df['yield_curve'] = (df['us10y'] - df['us2y']).round(3)
 
-        real_to_s, to_tag = build_real_cn_turnover_series(df.index)
+        amt_300 = df['as300'] * df['as300_vol']
+        real_to_s, to_tag = build_real_cn_turnover_series(df.index, fallback_amt_300=amt_300)
         if real_to_s.notna().sum() > 20:
             df['cn_turnover_series'] = real_to_s
             status_report["CN_Turnover"] = to_tag
         else:
-            amt_300 = df['as300'] * df['as300_vol']
             ratio_fb = (amt_300 / (amt_300.rolling(30, min_periods=5).median() + 1e-9)).clip(0.6, 2.4).fillna(1.0)
             df['cn_turnover_series'] = (1.60 * ratio_fb).round(2)
             status_report["CN_Turnover"] = "⚠️(ETF_Fallback)"
@@ -967,15 +996,21 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
 
     to_3d_now = float(to_eff.tail(3).mean())
     hist_250 = to_eff.tail(250).dropna()
-    p_250 = float((hist_250 <= to_3d_now).mean() * 100.0) if len(hist_250) > 10 else 50.0
-
     s_abs = float(np.interp(to_3d_now, [1.15, 1.50, 2.00, 2.65], [0.0, 35.0, 70.0, 100.0]))
+
+    # v3.2.1 防火墙：如果历史成交序列出现平直兜底 (不同值 <15)，绝不打出 P250=100！
+    is_flat_to = hist_250.nunique() < 15
+    if is_flat_to:
+        p_250 = s_abs
+    else:
+        p_250 = float((hist_250 <= to_3d_now).mean() * 100.0) if len(hist_250) > 10 else s_abs
+
     s_breadth = score_linear(breadth_pct, 20.0, 80.0, 100.0, reverse=False)
     eco_raw = 0.40 * s_abs + 0.30 * p_250 + 0.30 * s_breadth
 
     to_20d_med = float(to_raw.iloc[-21:-1].median()) if len(to_raw) > 21 else float(to_raw.median())
     to_60d_med = float(to_raw.iloc[-61:-1].median()) if len(to_raw) > 61 else float(to_raw.median())
-    j_ratio = eff_to_today / (to_20d_med + 1e-9)
+    j_ratio = 1.0 if is_flat_to else (eff_to_today / (to_20d_med + 1e-9))
 
     r300_now = float(as300_r1.iloc[-1])
     rcy_now = float(chinext_r1.iloc[-1])
@@ -1042,6 +1077,7 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
         "to_3d": round(to_3d_now, 2),
         "s_abs": round(s_abs, 1),
         "p_250": round(p_250, 1),
+        "is_flat_to": is_flat_to,
         "s_breadth": round(s_breadth, 1),
         "breadth_tag": breadth_tag,
         "eco_raw": round(eco_raw, 1),
@@ -1113,7 +1149,6 @@ try:
     base_as300 = df['as300'].ffill().dropna()
     t1_cfg = ACTIVE_TIER1[0]
 
-    # 一次并发抓取核心两池 + Tab 3 默认槽位 (含船舶 560710)，0 额外串行等待
     core_tickers = tuple(dict.fromkeys([t1_cfg["ticker"]] + [c["ticker"] for c in TIER1_CANDIDATES] + ["560710.SS"]))
     core_raw_dict = fetch_tickers_parallel(core_tickers, days=260)
 
@@ -1328,9 +1363,10 @@ try:
         if "AI 极简协议版" in mode_str:
             tips_dir = "<20M" if cn_details["tips_easing"] else ">20M"
             panic_flag = "!PANIC" if cn_details["is_panic_vol"] else ""
+            flat_flag = "!FLAT" if eco_exact["is_flat_to"] else ""
             lines = [
-                f"#GSMI3.2 {bj_now_global.strftime('%y%m%d-%H%M')} [{z_exact}]",
-                f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},TO3={eco_exact['to_3d']:.2f},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}",
+                f"#GSMI3.2.1 {bj_now_global.strftime('%y%m%d-%H%M')} [{z_exact}]",
+                f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},TO3={eco_exact['to_3d']:.2f}{flat_flag},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}",
                 f"ECO:{eco_exact['eco_code']}(Score={eco_exact['eco_eff']:.0f}:Abs={eco_exact['s_abs']:.0f}/P250={eco_exact['p_250']:.0f}/W={breadth_str},J={eco_exact['j_ratio']:.2f}:{eco_exact['shock_code']})|BUD:R1={eco_exact['r1_budget']:.1f}%,R2={eco_exact['r2_budget']:.1f}%|TGT:T1={t1_w_exact:.0f}%,T2={t2_w_exact:.0f}%,CASH={cash_w_exact:.0f}%",
                 "#POOL:role,tkr,1d,est,r20,r5,b10,b20,b50,vr,atr3d,corr,st,promo,top4"
             ]
@@ -1363,7 +1399,7 @@ try:
             panic_txt = " [⚠️暴跌放量已折损]" if cn_details["is_panic_vol"] else ""
             tips_txt = "🟢破20MA松绑" if cn_details["tips_easing"] else "🔴站20MA高压"
             lines = [
-                f"### 🏹 GSMI v3.2 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
+                f"### 🏹 GSMI v3.2.1 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
                 f"- **上帝视角生态**: `{eco_exact['eco_label']}` | 三维生态分 `Eco={eco_exact['eco_eff']:.0f}` (绝对量`{eco_exact['s_abs']:.0f}`/分位`{eco_exact['p_250']:.0f}`/宽度`{breadth_str}`) | 突变 `{eco_exact['shock_tag']}`",
                 f"- **动态仓位方程**: 预算 `R1={eco_exact['r1_budget']:.1f}% / R2={eco_exact['r2_budget']:.1f}%` → **现役T1目标 `{t1_w_exact:.0f}%` / 新T1额度 `{t2_w_exact:.0f}%` / 现金 `{cash_w_exact:.0f}%`** *(±8%死区不微调)*",
                 f"- **本土双核**: 活水 `{cn_score:.1f}` ({cn_score_delta:+.1f}) | 成交 `{eff_turnover:.2f}万亿` (3日均 `{eco_exact['to_3d']:.2f}T`){panic_txt} | CNY `{latest.get('cny',0):.4f}` | ERP `+{cn_details['erp_bps']:.0f}bps`",
@@ -1422,10 +1458,11 @@ try:
     # TAB 1: 宏观总闸与上帝视角 PD 驾驶舱
     # ------------------------------------------------------------------------------
     with tabs[0]:
-        st.markdown("##### 🏛️ 上帝视角：三维生态评分与 PD 动态仓位驾驶舱 (v3.2)")
+        st.markdown("##### 🏛️ 上帝视角：三维生态评分与 PD 动态仓位驾驶舱 (v3.2.1)")
         ec1, ec2, ec3, ec4 = st.columns(4)
         with ec1:
-            st.markdown(f"<div class='eco-box'><div class='card-title'>📊 三维生态分 Eco={eco['eco_eff']:.0f} (3日均 {eco['to_3d']:.2f}T)</div><div class='card-val' style='font-size:17px;'>{eco['eco_label']}</div><div class='card-sub'>绝对量:{eco['s_abs']:.0f} | 250分位:{eco['p_250']:.0f} | 宽度:{eco['breadth_tag']}</div></div>", unsafe_allow_html=True)
+            flat_note = " ⚠️平直兜底" if eco["is_flat_to"] else ""
+            st.markdown(f"<div class='eco-box'><div class='card-title'>📊 三维生态分 Eco={eco['eco_eff']:.0f} (3日均 {eco['to_3d']:.2f}T){flat_note}</div><div class='card-val' style='font-size:17px;'>{eco['eco_label']}</div><div class='card-sub'>绝对量:{eco['s_abs']:.0f} | 250分位:{eco['p_250']:.0f} | 宽度:{eco['breadth_tag']}</div></div>", unsafe_allow_html=True)
         with ec2:
             st.markdown(f"<div class='eco-box'><div class='card-title'>⚡ 微分突变监测 (J = 今日/20日中位)</div><div class='card-val' style='font-size:17px;'>{eco['shock_tag']}</div><div class='card-sub'>乘数 K_shock={eco['k_shock']:.2f} | 总预算 R={eco['r_total']:.1f}%</div></div>", unsafe_allow_html=True)
         with ec3:
@@ -1475,9 +1512,7 @@ try:
 
         with st.expander("🧩 辅助宏观气象 (BTC 28日投机情绪 & TGA 财政日历)", expanded=False):
             t_msg, t_gap, _ = get_tga_forecast(float(latest['tga']) / 1000.0, tga_target)
-            btc_ret = df['btc'].pct_change().dropna() * 100
-            pos_days = len(btc_ret.tail(28)[btc_ret.tail(28) > 0])
-            st.write(f"⚡ **BTC 28日上涨天数**：`{pos_days}/28天` | 🏦 **TGA 当前余额**：`${float(latest['tga'])/1000:.0f}B`（距季末目标 `${tga_target}B` 差 `{t_gap:+.0f}B`，周期判断：{t_msg}）")
+            st.write(f"⚡ **BTC 28日上涨天数**：`{sofr_meta.get('btc_pos_days', 14)}/28天` | 🏦 **TGA 当前余额**：`${float(latest['tga'])/1000:.0f}B`（距季末目标 `${tga_target}B` 差 `{t_gap:+.0f}B`，周期判断：{t_msg}）")
 
         st.markdown("---")
         chart_choice = st.radio(
@@ -1563,7 +1598,7 @@ try:
                 st.plotly_chart(fig_cg, use_container_width=True)
 
     # ------------------------------------------------------------------------------
-    # TAB 2: 行业 ETF 全息 X光 (24大探头，含船舶/稀土/医疗器械/影视)
+    # TAB 2: 行业 ETF 全息 X光
     # ------------------------------------------------------------------------------
     with tabs[1]:
         st.subheader(f"🔭 {len(SECTOR_MAP)} 大行业 ETF 全息 X光扫描 (含船舶·稀土·医疗器械·影视)")
@@ -1676,7 +1711,7 @@ try:
 
         st.write("---")
         st.markdown("#### 🔍 单项代理标的均线 (10/20/50/200MA) 与相对沪深300 RS 双轨透视")
-        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v32")
+        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v321")
         if audit_ticker:
             clean_tkr = audit_ticker.strip()
             d_a, s_a = core_raw_dict.get(clean_tkr) or get_etf_data_v3(clean_tkr, days=260)
@@ -1684,8 +1719,9 @@ try:
             if a_res is not None:
                 a_close = a_res["df"]['Close'].ffill().dropna()
                 vr_tag = f"{a_res['vr']:.2f} (U型折算)" if a_res['is_extrap'] else f"{a_res['vr']:.2f}"
-                rs_df_s = pd.DataFrame({'target': a_close, 'base': base_as300}).ffill().dropna()
-                rs_ratio = rs_df_s['target'] / rs_df_s['base']
+                base_al_s = base_as300.reindex(base_as300.index.union(a_close.index)).sort_index().ffill().reindex(a_close.index).dropna()
+                c_idx_s = a_close.index.intersection(base_al_s.index)
+                rs_ratio = a_close.loc[c_idx_s] / base_al_s.loc[c_idx_s]
 
                 p_col1, p_col2 = st.columns(2)
                 with p_col1:
@@ -1795,11 +1831,11 @@ try:
     # TAB 5: 📜 投资宪法与 AI 换对话交接中心
     # ------------------------------------------------------------------------------
     with tabs[4]:
-        st.subheader("📜 投资宪法与 AI 换对话传承中心 (v3.2)")
+        st.subheader("📜 投资宪法与 AI 换对话传承中心 (v3.2.1)")
         st.caption("把代码里看不见的交易哲学、政策打分标准、两池选标原因与外部协作规则固化在此；Google AI Studio 换新对话时，点下方按钮一键导出首楼交接包，3 秒 100% 恢复默契。")
 
         if st.button("🚀 一键生成《Google AI Studio 新对话冷启动交接包》(宪法 + 今日实时快照)", use_container_width=True, type="primary"):
-            with st.spinner("正在打包投资宪法、两池逻辑与今日实时 #GSMI3.2 快照..."):
+            with st.spinner("正在打包投资宪法、两池逻辑与今日实时 #GSMI3.2.1 快照..."):
                 compact_snap, _ = build_brief_payload("⚡ AI 极简协议版")
                 fence = "`" * 3
                 pool_md_lines = [
@@ -1809,7 +1845,7 @@ try:
                     pool_md_lines.append(f"- **Tier 1 Candidate (未晋升0%) · {c['name']} (`{c['ticker']}`)**：{c['reason']} {c['trigger_exit']}")
 
                 handover_md = "\n".join([
-                    "# 🏹 GSMI v3.2 投资宪法与新对话交接包 (请严格按此协作)",
+                    "# 🏹 GSMI v3.2.1 投资宪法与新对话交接包 (请严格按此协作)",
                     "",
                     "## 1. 投资者画像与 AI 协作角色",
                     "- **载体与节奏**：仅操作**场外指数/联接基金**（不持场内ETF），每天 **14:30–15:00** 做最终申赎决策；严守 **7个自然日 1.5% 惩罚性赎回费** 约束；偏好 **3个月+ 中线波段**。",
@@ -1838,7 +1874,7 @@ try:
                     "3. **全球宏观周期旁证**：美联储/日央行议息、WTI油价与全球PMI、美国非农/CPI。",
                     "4. **AI 产业三把趋势风向标**：杰文斯悖论（Token总增速×降价）、云巨头 FCF 拐点、AI for Science（首批AI新药三期读出 / 在线记忆与长程可靠性突破）。",
                     "",
-                    "## 6. 今日最新工具快照 (#GSMI3.2)",
+                    "## 6. 今日最新工具快照 (#GSMI3.2.1)",
                     f"{fence}text",
                     compact_snap,
                     fence,
@@ -1864,7 +1900,7 @@ try:
               * **结论**：只有 **`≥ 8.0 分`** 的核弹级事件，才能打破缩量惯性触发 30% 不回头例外！
 
             ---
-            ### 🏛️ 二、上帝视角三维生态与 PD 仓位铁律 (v3.2)
+            ### 🏛️ 二、上帝视角三维生态与 PD 仓位铁律 (v3.2.1)
             * **三维生态分 `Eco_Score`**：`40% 绝对现代水量(1.15T→2.65T)` + `30% 纯净A股250日分位` + `30% 全行业宽度(站上20MA占比)`。
             * **总控方程**：`W = min( R(Eco_eff) × K_shock / (3×ATR_down), 凯利硬顶 )` *(下行波幅剔除>+3.5%暴涨阳线，夹逼8%~14%)*。
             * **两池铁律**：
@@ -1897,4 +1933,4 @@ except Exception as e:
     st.error(f"系统运行中发生错误: {e}")
 
 st.markdown("---")
-st.caption("🏹 GSMI Dual-Core v3.2 | 24大行业探头(含船舶·稀土·器械·影视) · 四大硬核Candidate · 投资宪法与AI极简协议")
+st.caption("🏹 GSMI Dual-Core v3.2.1 | 修复P250平直跳变 & BTC周末污染 · 24大行业探头 · 投资宪法与AI极简协议")
