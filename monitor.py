@@ -48,14 +48,14 @@ TIER1_CANDIDATES = [
         "ticker": "516620.SS",
         "role": "EVENT_SPEC",
         "reason": "纯事件驱动奇兵(永不转正)：全年票房325亿退回15年极寒谷底 + 12.16《复联5》(预售破1.5亿)/12.31《沙丘3》/2027春节档《流浪地球3》接力。",
-        "trigger_exit": "投机条件：大盘必须切入L3增量水温(>P70) + 自身放量点火(VR≥1.35)；上限≤10%，买预期卖事实，首映前后果断撤退。"
+        "trigger_exit": "投机条件：大盘必须切入L3增量水温(Eco≥70) + 自身放量点火(VR≥1.35)；上限≤10%，买预期卖事实，首映前后果断撤退。"
     }
 ]
 
 # ==============================================================================
 # 1. 界面配置与视觉主题
 # ==============================================================================
-st.set_page_config(page_title="GSMI v3.0 | 上帝视角双核作战系统", layout="wide")
+st.set_page_config(page_title="GSMI v3.1 | 上帝视角双核作战系统", layout="wide")
 
 st.markdown("""
     <style>
@@ -92,13 +92,13 @@ if bj_now_global.weekday() < 5:
 else:
     cutoff_str = f"📅 北京时间 {bj_now_global.strftime('%Y-%m-%d %H:%M')} | 周末复盘模式"
 
-st.title("🏹 GSMI Dual-Core v3.0 | 上帝视角双核作战系统")
+st.title("🏹 GSMI Dual-Core v3.1 | 上帝视角双核作战系统")
 st.caption(cutoff_str)
 
 status_placeholder = st.empty()
 
 # ==============================================================================
-# 2. 侧边栏参数配置与 14:30 强制刷新控制台 (含 L2/L3 风险预算滑块)
+# 2. 侧边栏参数配置与 14:30 强制刷新控制台
 # ==============================================================================
 st.sidebar.header("⚡ 14:30 尾盘实盘控制")
 if st.sidebar.button("🔄 强制拉取最新实时行情 (清缓存)", use_container_width=True, type="primary"):
@@ -114,7 +114,7 @@ st.sidebar.markdown("---")
 st.sidebar.header("📐 上帝视角风险预算 (Rmax)")
 r_max_l2 = st.sidebar.slider(
     "🟨 L2 单核风险预算 R1 (%)", 3.0, 8.0, 6.0, 0.5,
-    help="L2存量市仅配单一现役Tier 1。按3×ATR≈12%反推，R1=6.0%对应约50%仓位。"
+    help="L2存量市仅配单一现役Tier 1。按3×ATR_down≈11.5%反推，R1=5.5%~6.0%对应约48%~52%仓位。"
 )
 r_max_l3 = st.sidebar.slider(
     "🟩 L3 联合风险预算 R_total (%)", 6.0, 14.0, 10.0, 0.5,
@@ -499,7 +499,7 @@ def build_real_cn_turnover_series(index_dates):
     return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"
 
 # ==============================================================================
-# 5. 统一微观量价与时机信号引擎 (含 3×ATR 物理止损振幅)
+# 5. 统一微观量价与时机信号引擎 (v3.1: 升级为下行风控振幅 3×ATR_down)
 # ==============================================================================
 def calc_smart_vr(vol_series, is_cn_market=True):
     if len(vol_series) < 6:
@@ -566,10 +566,17 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     abs_ret_20d = (curr_p / float(s_close.iloc[-20])) - 1.0
     recent_max_ret_pct = float(s_close.pct_change().tail(3).max() * 100.0)
 
+    # v3.1 下行风控振幅 3×ATR_down：近60日真实波幅，剔除 >+3.5% 向上赚钱大阳线，取中位数×3，夹逼 [8%, 14%]
     prev_c_s = s_close.shift(1)
-    tr = pd.concat([s_high - s_low, (s_high - prev_c_s).abs(), (s_low - prev_c_s).abs()], axis=1).max(axis=1)
-    atr14 = float(tr.rolling(14).mean().iloc[-1])
-    atr3_pct = max((3.0 * atr14) / (curr_p + 1e-9), 0.06)
+    tr_abs = pd.concat([s_high - s_low, (s_high - prev_c_s).abs(), (s_low - prev_c_s).abs()], axis=1).max(axis=1)
+    tr_pct_60 = (tr_abs / (prev_c_s + 1e-9)).tail(60)
+    ret_60 = s_close.pct_change().tail(60)
+    tr_down_pool = tr_pct_60[ret_60 <= 0.035].dropna()
+    if len(tr_down_pool) >= 15:
+        down_tr_med = float(tr_down_pool.median())
+    else:
+        down_tr_med = float(tr_pct_60.dropna().median()) if not tr_pct_60.dropna().empty else 0.035
+    atr3_down_pct = float(np.clip(3.0 * down_tr_med, 0.08, 0.14))
 
     basket_est_pct, basket_short, basket_detail, compact_top4, is_distorted = calc_basket_nav_estimate(
         ticker, ret_1d * 100.0, recent_max_ret_pct
@@ -679,7 +686,7 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     return {
         "ticker": ticker, "df": raw_df, "fresh_tag": fresh_tag,
         "curr_p": curr_p, "ret_1d": ret_1d, "ret_3d": ret_3d,
-        "atr14": atr14, "atr3_pct": atr3_pct,
+        "atr3_pct": atr3_down_pct,
         "basket_est_pct": basket_est_pct, "basket_short": basket_short,
         "basket_detail": basket_detail, "compact_top4": compact_top4, "is_distorted": is_distorted,
         "bias_10": bias_10, "bias_20": bias_20, "bias_50": bias_50,
@@ -690,7 +697,7 @@ def analyze_etf_unified(ticker, base_close_series, ma_period=200, manual_ma_val=
     }
 
 # ==============================================================================
-# 6. 宏观数据抓取、双核评分 & v3.0 上帝视角 PD 控制论引擎
+# 6. 宏观数据抓取、双核评分 & v3.1 三维生态评分引擎
 # ==============================================================================
 def score_linear(val, min_val, max_val, max_score, reverse=False):
     if pd.isna(val):
@@ -940,15 +947,27 @@ def calculate_dual_scores(df, fms_val, cn_turnover_input, cn_bond):
     }
     return df, latest_cn_score, round(effective_turnover, 2), cn_details
 
-def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, r_l3_pct):
+def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, r_l3_pct, breadth_pct=50.0, breadth_tag="预估"):
     """
-    v3.0 核心引擎：上帝视角三级水量生态 + 非对称微分突变 J + 分段线性风险预算 R(P)
+    v3.1 三维生态评分引擎 Eco_Score (0–100)：
+    40% 现代绝对水量锚 (1.15T→2.65T) + 30% 纯净A股交易日250日分位 + 30% 行业宽度 (站上20MA占比)
+    叠加非对称微分突变 J 与分段线性风险预算 R(Eco_eff)。
     """
-    to_raw = df['cn_turnover_series'].copy()
-    to_raw.iloc[-1] = eff_to_today
+    # 剔除仅美股开盘、A股休市的 ffill 重复行，还原纯净 A 股交易日序列
+    cn_sub = df[['as300', 'chinext', 'cn_turnover_series']].copy()
+    cn_sub.iloc[-1, cn_sub.columns.get_loc('cn_turnover_series')] = eff_to_today
+    is_cn_day = (
+        (cn_sub['as300'].diff().abs() > 1e-8) |
+        (cn_sub['chinext'].diff().abs() > 1e-8) |
+        (cn_sub['cn_turnover_series'].diff().abs() > 1e-8)
+    )
+    is_cn_day.iloc[0] = True
+    is_cn_day.iloc[-1] = True
+    cn_pure = cn_sub.loc[is_cn_day].copy()
 
-    as300_r1 = df['as300'].pct_change().fillna(0.0)
-    chinext_r1 = df['chinext'].pct_change().fillna(0.0)
+    to_raw = cn_pure['cn_turnover_series'].copy()
+    as300_r1 = cn_pure['as300'].pct_change().fillna(0.0)
+    chinext_r1 = cn_pure['chinext'].pct_change().fillna(0.0)
     panic_mask = (as300_r1 <= -0.015) | (chinext_r1 <= -0.025)
 
     to_eff = to_raw.copy()
@@ -958,6 +977,11 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
     hist_250 = to_eff.tail(250).dropna()
     p_250 = float((hist_250 <= to_3d_now).mean() * 100.0) if len(hist_250) > 10 else 50.0
 
+    # 三维加权合成 Eco_Score (0–100)
+    s_abs = float(np.interp(to_3d_now, [1.15, 1.50, 2.00, 2.65], [0.0, 35.0, 70.0, 100.0]))
+    s_breadth = score_linear(breadth_pct, 20.0, 80.0, 100.0, reverse=False)
+    eco_raw = 0.40 * s_abs + 0.30 * p_250 + 0.30 * s_breadth
+
     to_20d_med = float(to_raw.iloc[-21:-1].median()) if len(to_raw) > 21 else float(to_raw.median())
     to_60d_med = float(to_raw.iloc[-61:-1].median()) if len(to_raw) > 61 else float(to_raw.median())
     j_ratio = eff_to_today / (to_20d_med + 1e-9)
@@ -966,33 +990,34 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
     rcy_now = float(chinext_r1.iloc[-1])
     r_mkt = 0.5 * r300_now + 0.5 * rcy_now
 
-    p_eff = p_250
+    eco_eff = eco_raw
     k_shock = 1.0
     if (j_ratio >= 1.25) and (r300_now <= -0.015 or rcy_now <= -0.025):
         k_shock = 0.65
         shock_tag, shock_code = f"🩸 恐慌放量熔断 (J={j_ratio:.2f} · ×0.65)", "PANIC"
-    elif (p_250 > 80.0) and (j_ratio >= 1.45) and (r_mkt < 0.008):
+    elif (eco_raw > 80.0) and (j_ratio >= 1.45) and (r_mkt < 0.008):
         k_shock = 0.75
         shock_tag, shock_code = f"🔥 高位天量滞涨 (J={j_ratio:.2f} · ×0.75呼气)", "CLIMAX"
-    elif (p_250 < 50.0) and (j_ratio >= 1.35) and (r_mkt >= 0.015):
-        p_eff = min(p_250 + 20.0, 75.0)
-        shock_tag, shock_code = f"🚀 底部真阳起爆 (J={j_ratio:.2f} · P+20加速)", "IGNITE"
+    elif (eco_raw < 55.0) and (j_ratio >= 1.35) and (r_mkt >= 0.015):
+        eco_eff = min(eco_raw + 20.0, 75.0)
+        shock_tag, shock_code = f"🚀 底部真阳起爆 (J={j_ratio:.2f} · Eco+20加速)", "IGNITE"
     elif j_ratio <= 0.72:
         shock_tag, shock_code = f"❄️ 断崖缩量窒息 (J={j_ratio:.2f})", "FREEZE"
     else:
         shock_tag, shock_code = f"⚖️ 量能平稳演化 (J={j_ratio:.2f})", "NORM"
 
     is_expanding = to_3d_now >= (to_60d_med * 1.03)
-    if p_eff > 92.0:
+    if eco_eff > 92.0:
         eco_code, eco_label = "OH", "🔴 天量狂热倒勾区 (反向呼气)"
-    elif p_eff >= 70.0:
+    elif eco_eff >= 70.0:
         eco_code = "L3"
-        eco_label = "🟩 L3 增量溢出级 (解锁新Tier1)" if is_expanding else "🟩 L3 放量但退潮警示"
-    elif p_eff >= 30.0:
+        eco_label = "🟩 L3 增量溢出级 (解锁新Tier1)" if is_expanding else "🟩 L3 高水位但量能收敛"
+    elif eco_eff >= 30.0:
         eco_code, eco_label = "L2", "🟨 L2 单核真龙级 (仅做唯一Tier1)"
     else:
         eco_code, eco_label = "L1", "🟦 L1 枯水寒冬级 (冻结新开仓)"
 
+    # 分段线性风险预算 R(eco_eff)
     r_l3_eff = max(float(r_l3_pct), float(r_l2_pct) + 1.0)
     r1_l1_lo = round(r_l2_pct * 0.42, 2)
     r1_l2_lo = round(r_l2_pct * 0.80, 2)
@@ -1002,20 +1027,20 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
     r1_oh_lo = round(r_l2_pct * 0.83, 2)
     r2_oh_lo = round(r2_l3_pk * 0.35, 2)
 
-    if p_eff < 30.0:
-        r1 = r1_l1_lo + (r1_l2_lo - r1_l1_lo) * (p_eff / 30.0)
+    if eco_eff < 30.0:
+        r1 = r1_l1_lo + (r1_l2_lo - r1_l1_lo) * (eco_eff / 30.0)
         r2 = 0.0
-    elif p_eff < 70.0:
-        r1 = r1_l2_lo + (r1_l2_hi - r1_l2_lo) * ((p_eff - 30.0) / 40.0)
+    elif eco_eff < 70.0:
+        r1 = r1_l2_lo + (r1_l2_hi - r1_l2_lo) * ((eco_eff - 30.0) / 40.0)
         r2 = 0.0
-    elif p_eff <= 92.0:
-        prog = (p_eff - 70.0) / 22.0
+    elif eco_eff <= 92.0:
+        prog = (eco_eff - 70.0) / 22.0
         r1 = r1_l2_hi + (r1_l3_pk - r1_l2_hi) * prog
         r2 = r2_l3_pk * prog
         if shock_code == "IGNITE" and r2 < 0.7:
             r2 = 0.7
     else:
-        prog = min((p_eff - 92.0) / 8.0, 1.0)
+        prog = min((eco_eff - 92.0) / 8.0, 1.0)
         r1 = r1_l3_pk - (r1_l3_pk - r1_oh_lo) * prog
         r2 = r2_l3_pk - (r2_l3_pk - r2_oh_lo) * prog
 
@@ -1025,8 +1050,12 @@ def calc_volume_ecosystem_and_budget(df, eff_to_today, is_real_shock, r_l2_pct, 
 
     return {
         "to_3d": round(to_3d_now, 2),
+        "s_abs": round(s_abs, 1),
         "p_250": round(p_250, 1),
-        "p_eff": round(p_eff, 1),
+        "s_breadth": round(s_breadth, 1),
+        "breadth_tag": breadth_tag,
+        "eco_raw": round(eco_raw, 1),
+        "eco_eff": round(eco_eff, 1),
         "j_ratio": round(j_ratio, 2),
         "k_shock": k_shock,
         "shock_tag": shock_tag,
@@ -1088,14 +1117,43 @@ try:
     )
     is_pipe_friction = (not is_real_shock) and (sofr_val >= 5.0)
 
-    eco = calc_volume_ecosystem_and_budget(df, eff_turnover, is_real_shock, r_max_l2, r_max_l3)
     base_as300 = df['as300'].ffill().dropna()
-
     t1_cfg = ACTIVE_TIER1[0]
     t1_res = analyze_etf_unified(t1_cfg["ticker"], base_as300, ma_period=200, fetch_leader=False)
-    t1_atr3 = t1_res["atr3_pct"] if t1_res else 0.12
+
+    # 预拉取候补池用于零延迟宽度估算（若 Tab 2 已扫过则无缝使用精确 20 探头宽度）
+    cand_pre_map = {}
+    for c_item in TIER1_CANDIDATES:
+        cr_pre = analyze_etf_unified(c_item["ticker"], base_as300, ma_period=200, fetch_leader=False)
+        if cr_pre:
+            cand_pre_map[c_item["ticker"]] = cr_pre
+
+    if "xray_records" in st.session_state and st.session_state["xray_records"]:
+        recs_init = st.session_state["xray_records"]
+        n_abv = sum(1 for r in recs_init if r["bias_20"] >= 0)
+        init_breadth_pct = (n_abv / len(recs_init)) * 100.0
+        init_breadth_tag = f"{n_abv}/{len(recs_init)}"
+    else:
+        proxy_flags = [
+            float(df['as300'].iloc[-1]) >= float(df['as300'].rolling(20).mean().iloc[-1]),
+            float(df['chinext'].iloc[-1]) >= float(df['chinext'].rolling(20).mean().iloc[-1]),
+        ]
+        if t1_res:
+            proxy_flags.append(t1_res["bias_20"] >= 0)
+        for cr_v in cand_pre_map.values():
+            proxy_flags.append(cr_v["bias_20"] >= 0)
+        n_abv = sum(1 for flg in proxy_flags if flg)
+        init_breadth_pct = (n_abv / max(len(proxy_flags), 1)) * 100.0
+        init_breadth_tag = f"{n_abv}/{len(proxy_flags)}(预估)"
+
+    eco = calc_volume_ecosystem_and_budget(
+        df, eff_turnover, is_real_shock, r_max_l2, r_max_l3,
+        breadth_pct=init_breadth_pct, breadth_tag=init_breadth_tag
+    )
+
+    t1_atr3 = t1_res["atr3_pct"] if t1_res else 0.115
     t1_target_w = min((eco["r1_budget"] / 100.0) / t1_atr3 * 100.0, 60.0)
-    t2_ref_w = min((eco["r2_budget"] / 100.0) / 0.12 * 100.0, max(80.0 - t1_target_w, 0.0)) if eco["r2_budget"] > 0 else 0.0
+    t2_ref_w = min((eco["r2_budget"] / 100.0) / 0.115 * 100.0, max(80.0 - t1_target_w, 0.0)) if eco["r2_budget"] > 0 else 0.0
     cash_floor_w = max(100.0 - t1_target_w - t2_ref_w, 20.0)
 
     if t1_res:
@@ -1118,19 +1176,19 @@ try:
         border_col = "#FF8C00"
     elif eco["eco_code"] == "OH":
         banner_icon, banner_zone, zone_code = "🔴", "天量狂热倒勾区 (反身性主动呼气)", "OVERHEAT"
-        banner_action = f"有效量能突破近1年92%极值分位(P={eco['p_eff']:.0f}%)！倒勾函数自动收缩预算至 {eco['r_total']:.1f}%，逢高分批落袋。"
+        banner_action = f"综合生态分突破92极值(Eco={eco['eco_eff']:.0f})！倒勾函数自动收缩预算至 {eco['r_total']:.1f}%，逢高分批落袋。"
         border_col = "#FF3131"
     elif eco["eco_code"] == "L3":
         banner_icon, banner_zone, zone_code = "🟢", "L3 增量溢出区 (允许双正交 Tier 1 共振)", "L3"
-        banner_action = f"有效量能站稳 P={eco['p_eff']:.0f}%！老Tier1目标 ~{t1_target_w:.0f}%，解锁新Tier1预算 R2={eco['r2_budget']:.1f}%（须确认真产业质变，绝不凑数！）。"
+        banner_action = f"三维生态分站稳 L3 (Eco={eco['eco_eff']:.0f})！老Tier1目标 ~{t1_target_w:.0f}%，解锁新Tier1预算 R2={eco['r2_budget']:.1f}%（须验真产业质变，绝不凑数！）。"
         border_col = "#00ffcc"
     elif eco["eco_code"] == "L2":
         banner_icon, banner_zone, zone_code = "🟡", "L2 单核真龙区 (唯一现役 Tier 1 + 现金)", "L2"
-        banner_action = f"生态处于 P={eco['p_eff']:.0f}% 存量单核期！只做唯一正兵 {t1_cfg['name']}（理论目标 ~{t1_target_w:.0f}%，±8%死区不微调），候补池全部锁死 0%。"
+        banner_action = f"三维生态分处于 L2 单核期 (Eco={eco['eco_eff']:.0f})！只做唯一正兵 {t1_cfg['name']}（理论目标 ~{t1_target_w:.0f}%，±8%死区不微调），候补池锁死 0%。"
         border_col = "#FFD700"
     else:
         banner_icon, banner_zone, zone_code = "❄️", "L1 枯水寒冬区 (冻结新开仓 · 现金为王)", "L1"
-        banner_action = f"有效量能跌破近1年30%分位(P={eco['p_eff']:.0f}%)！全面冻结开新仓，{t1_cfg['name']} 理论仓位收缩至 ~{t1_target_w:.0f}%，守20MA生命线。"
+        banner_action = f"三维生态分跌破30(Eco={eco['eco_eff']:.0f})！全面冻结开新仓，{t1_cfg['name']} 理论仓位收缩至 ~{t1_target_w:.0f}%，守20MA生命线。"
         border_col = "#ff6b6b"
 
     status_placeholder.markdown(f"""
@@ -1138,7 +1196,7 @@ try:
         <div style='display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;'>
             <h4 style='margin:0; color: #fff;'>{banner_icon} {latest_date} 上帝视角：{banner_zone}</h4>
             <span style='color: #00ffcc; font-weight: bold; font-size: 15px;'>
-                🌊 活水: {cn_score:.1f} ({cn_score_delta:+.1f}) &nbsp;|&nbsp; 📊 量分位 P: {eco['p_eff']:.0f}% (J={eco['j_ratio']:.2f}) &nbsp;|&nbsp; 🌎 GSMI: {us_gsmi:.1f}
+                🌊 活水: {cn_score:.1f} ({cn_score_delta:+.1f}) &nbsp;|&nbsp; 🏛️ 生态分 Eco: {eco['eco_eff']:.0f} (J={eco['j_ratio']:.2f}) &nbsp;|&nbsp; 🌎 GSMI: {us_gsmi:.1f}
             </span>
         </div>
         <p style='margin: 6px 0 0 0; font-size: 14px; color: #ccc;'>⚡ <strong>首席风险官执行指令：</strong>{banner_action}</p>
@@ -1146,14 +1204,14 @@ try:
     """, unsafe_allow_html=True)
 
     # ==============================================================================
-    # 8. 辅助函数：生成统一的两池与候选晋升体检表
+    # 8. 辅助函数：两池晋升体检与精确重算战报
     # ==============================================================================
-    def evaluate_candidates_pool(rec_map_in, rs_rank_map):
+    def evaluate_candidates_pool(rec_map_in, rs_rank_map, eco_obj, t1_w_cur):
         t1_close = t1_res["df"]["Close"] if t1_res else None
         cand_rows, cand_compact = [], []
         for c in TIER1_CANDIDATES:
             tkr = c["ticker"]
-            r = rec_map_in.get(tkr) or analyze_etf_unified(tkr, base_as300, ma_period=200, fetch_leader=False)
+            r = rec_map_in.get(tkr) or cand_pre_map.get(tkr) or analyze_etf_unified(tkr, base_as300, ma_period=200, fetch_leader=False)
             if not r:
                 continue
             corr_t1 = np.nan
@@ -1169,10 +1227,10 @@ try:
             atr3_p = r["atr3_pct"] * 100.0
 
             if is_event_spec:
-                spec_w = min((1.0 / atr3_p) * 100.0, 10.0) if eco["eco_code"] == "L3" else 0.0
-                if eco["eco_code"] == "L3" and r["vr"] >= 1.35 and r["ret_1d"] > 0.015:
+                spec_w = min((1.0 / atr3_p) * 100.0, 10.0) if eco_obj["eco_code"] == "L3" else 0.0
+                if eco_obj["eco_code"] == "L3" and r["vr"] >= 1.35 and r["ret_1d"] > 0.015:
                     promo_s, p_code = f"⚡ L3奇兵点火 (限≤{spec_w:.0f}%)", "SPEC_ON"
-                elif eco["eco_code"] != "L3":
+                elif eco_obj["eco_code"] != "L3":
                     promo_s, p_code = "🔒 未达L3水温·奇兵锁定(0%)", "LOCK"
                 else:
                     promo_s, p_code = f"⏳ L3待放量点火 (预估≤{spec_w:.0f}%)", "WAIT"
@@ -1182,10 +1240,10 @@ try:
                 pass_orth = (not is_same_origin)
                 score_cnt = int(pass_50) + int(pass_rs) + int(pass_orth)
 
-                theo_w = min((eco["r2_budget"] / atr3_p) * 100.0, max(80.0 - t1_target_w, 0.0)) if eco["r2_budget"] > 0 else 0.0
-                if eco["eco_code"] in ("L1", "L2"):
+                theo_w = min((eco_obj["r2_budget"] / atr3_p) * 100.0, max(80.0 - t1_w_cur, 0.0)) if eco_obj["r2_budget"] > 0 else 0.0
+                if eco_obj["eco_code"] in ("L1", "L2"):
                     if pass_50 and pass_rs:
-                        promo_s, p_code = "🔒 达标但大盘在L1/L2 (0%)", "WAIT_L3"
+                        promo_s, p_code = "🔒 达标但生态在L1/L2 (0%)", "WAIT_L3"
                     elif score_cnt >= 2:
                         promo_s, p_code = "⏳ 逼近晋升线 (生态锁定0%)", "NEAR"
                     else:
@@ -1207,7 +1265,7 @@ try:
                 "场内 / 权重估": f"{r['ret_1d']*100:+.1f}% / {r['basket_short']}",
                 "RS20 (排名)": f"{r['rs_20d']*100:+.1f}% ({rank_s})",
                 "10MA / 50MA": f"{r['bias_10']*100:+.1f}% / {r['bias_50']*100:+.1f}%",
-                "3×ATR": f"{atr3_p:.1f}%",
+                "3ATR下": f"{atr3_p:.1f}%",
                 "与主T1相关": corr_disp,
                 "晋升体检状态": promo_s,
                 "入选原因与触发/证伪逻辑": c["reason"] + " | " + c["trigger_exit"]
@@ -1233,22 +1291,32 @@ try:
         rs_rank_map = {r["ticker"]: idx + 1 for idx, r in enumerate(recs_sorted)}
         rec_map = {r["ticker"]: r for r in recs}
 
+        # 用精确 20 探头宽度重算生态分与目标仓位，确保战报 100% 精确！
         above20_cnt = sum(1 for r in recs if r["bias_20"] >= 0)
+        b_pct_exact = (above20_cnt / max(len(recs), 1)) * 100.0
         breadth_str = f"{above20_cnt}/{len(recs)}"
+        eco_exact = calc_volume_ecosystem_and_budget(
+            df, eff_turnover, is_real_shock, r_max_l2, r_max_l3,
+            breadth_pct=b_pct_exact, breadth_tag=breadth_str
+        )
+        t1_w_exact = min((eco_exact["r1_budget"] / 100.0) / t1_atr3 * 100.0, 60.0)
+        t2_w_exact = min((eco_exact["r2_budget"] / 100.0) / 0.115 * 100.0, max(80.0 - t1_w_exact, 0.0)) if eco_exact["r2_budget"] > 0 else 0.0
+        cash_w_exact = max(100.0 - t1_w_exact - t2_w_exact, 20.0)
+        z_exact = "SHOCK" if is_real_shock else ("PIPE" if is_pipe_friction else eco_exact["eco_code"])
 
         top5, bot3 = recs_sorted[:5], recs_sorted[-3:]
         sweet_spots = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["水上回踩", "真阳起跑"])]
         warnings = [r for r in recs_sorted if any(k in r["micro_mirror"] for k in ["过热", "脉冲", "派发", "冷却期", "反抽20MA"])]
-        _, cand_compact = evaluate_candidates_pool(rec_map, rs_rank_map)
+        cand_rows_ex, cand_compact = evaluate_candidates_pool(rec_map, rs_rank_map, eco_exact, t1_w_exact)
 
         if "AI 极简协议版" in mode_str:
             tips_dir = "<20M" if cn_details["tips_easing"] else ">20M"
             panic_flag = "!PANIC" if cn_details["is_panic_vol"] else ""
             lines = [
-                f"#GSMI3.0 {bj_now_global.strftime('%y%m%d-%H%M')} [{zone_code}]",
-                f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},TO3={eco['to_3d']:.2f},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}",
-                f"ECO:{eco['eco_code']}(P={eco['p_250']:.0f}->Peff={eco['p_eff']:.0f},J={eco['j_ratio']:.2f}:{eco['shock_code']},W={breadth_str})|BUD:R1={eco['r1_budget']:.1f}%,R2={eco['r2_budget']:.1f}%|TGT:T1={t1_target_w:.0f}%,T2={t2_ref_w:.0f}%,CASH={cash_floor_w:.0f}%",
-                "#POOL:role,tkr,1d,est,r20,r5,b10,b20,b50,vr,atr3,corr,st,promo,top4"
+                f"#GSMI3.1 {bj_now_global.strftime('%y%m%d-%H%M')} [{z_exact}]",
+                f"M:CN={cn_score:.1f}({cn_score_delta:+.1f}),TO={eff_turnover:.2f}{panic_flag},TO3={eco_exact['to_3d']:.2f},CNY={latest.get('cny',0):.4f},ERP={cn_details['erp_bps']:.0f}|US={us_gsmi:.1f},NL={latest['nl']:.2f},TIPS={latest['tips']:.2f}({tips_dir}),DXY={latest['dxy']:.2f},HKD={latest['hkd']:.4f},SOFR={sofr_val:+.1f}({sofr_label}),VIX={vix_val:.1f},MV={move_val:.1f},HY={spread_val:.0f},FMS={fms_cash:.1f}|HK={cn_details['hk_code']}",
+                f"ECO:{eco_exact['eco_code']}(Score={eco_exact['eco_eff']:.0f}:Abs={eco_exact['s_abs']:.0f}/P250={eco_exact['p_250']:.0f}/W={breadth_str},J={eco_exact['j_ratio']:.2f}:{eco_exact['shock_code']})|BUD:R1={eco_exact['r1_budget']:.1f}%,R2={eco_exact['r2_budget']:.1f}%|TGT:T1={t1_w_exact:.0f}%,T2={t2_w_exact:.0f}%,CASH={cash_w_exact:.0f}%",
+                "#POOL:role,tkr,1d,est,r20,r5,b10,b20,b50,vr,atr3d,corr,st,promo,top4"
             ]
             pool_set = set()
             if t1_res:
@@ -1279,19 +1347,18 @@ try:
             panic_txt = " [⚠️暴跌放量已折损]" if cn_details["is_panic_vol"] else ""
             tips_txt = "🟢破20MA松绑" if cn_details["tips_easing"] else "🔴站20MA高压"
             lines = [
-                f"### 🏹 GSMI v3.0 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
-                f"- **上帝视角生态**: `{eco['eco_label']}` | 250日量分位 `P={eco['p_250']:.0f}% → Peff={eco['p_eff']:.0f}%` | 突变 `{eco['shock_tag']}` | 宽度 `{breadth_str} 站上20MA`",
-                f"- **动态仓位方程**: 预算 `R1={eco['r1_budget']:.1f}% / R2={eco['r2_budget']:.1f}%` → **现役T1目标 `{t1_target_w:.0f}%` / 新T1额度 `{t2_ref_w:.0f}%` / 现金 `{cash_floor_w:.0f}%`** *(±8%死区不微调)*",
-                f"- **本土双核**: 活水 `{cn_score:.1f}` ({cn_score_delta:+.1f}) | 成交 `{eff_turnover:.2f}万亿` (3日均 `{eco['to_3d']:.2f}T`){panic_txt} | CNY `{latest.get('cny',0):.4f}` | ERP `+{cn_details['erp_bps']:.0f}bps`",
+                f"### 🏹 GSMI v3.1 尾盘作战简报 ({bj_now_global.strftime('%Y-%m-%d %H:%M')} 北京时间)",
+                f"- **上帝视角生态**: `{eco_exact['eco_label']}` | 三维生态分 `Eco={eco_exact['eco_eff']:.0f}` (绝对量`{eco_exact['s_abs']:.0f}`/分位`{eco_exact['p_250']:.0f}`/宽度`{breadth_str}`) | 突变 `{eco_exact['shock_tag']}`",
+                f"- **动态仓位方程**: 预算 `R1={eco_exact['r1_budget']:.1f}% / R2={eco_exact['r2_budget']:.1f}%` → **现役T1目标 `{t1_w_exact:.0f}%` / 新T1额度 `{t2_w_exact:.0f}%` / 现金 `{cash_w_exact:.0f}%`** *(±8%死区不微调)*",
+                f"- **本土双核**: 活水 `{cn_score:.1f}` ({cn_score_delta:+.1f}) | 成交 `{eff_turnover:.2f}万亿` (3日均 `{eco_exact['to_3d']:.2f}T`){panic_txt} | CNY `{latest.get('cny',0):.4f}` | ERP `+{cn_details['erp_bps']:.0f}bps`",
                 f"- **全球底盘**: GSMI `{us_gsmi:.1f}` | NL `{latest['nl']:.2f}T` | 10Y TIPS `{latest['tips']:.2f}%` ({tips_txt}) | DXY `{latest['dxy']:.2f}` | HKD `{latest['hkd']:.4f}` | SOFR `{sofr_val:+.1f}bps ({sofr_label})` | VIX `{vix_val:.1f}` | HY `{spread_val:.0f}`",
                 f"- **港股阀门**: {cn_details['hk_valve']}",
                 "\n**1. 现役正兵 (Active Tier 1)**"
             ]
             if t1_res:
-                lines.append(f"- `{t1_cfg['ticker']}` {t1_cfg['name']} ({t1_alive_tag}) | 场内 `{t1_res['ret_1d']*100:+.2f}%` | {t1_res['basket_detail']} | RS20 `{t1_res['rs_20d']*100:+.1f}%` | 10MA `{t1_res['bias_10']*100:+.1f}%` / 50MA `{t1_res['bias_50']*100:+.1f}%` | 3ATR `{t1_res['atr3_pct']*100:.1f}%` | {t1_res['micro_mirror']}")
+                lines.append(f"- `{t1_cfg['ticker']}` {t1_cfg['name']} ({t1_alive_tag}) | 场内 `{t1_res['ret_1d']*100:+.2f}%` | {t1_res['basket_detail']} | RS20 `{t1_res['rs_20d']*100:+.1f}%` | 10MA `{t1_res['bias_10']*100:+.1f}%` / 50MA `{t1_res['bias_50']*100:+.1f}%` | 3ATR下 `{t1_res['atr3_pct']*100:.1f}%` | {t1_res['micro_mirror']}")
             lines.append("\n**2. 候补观察池 (Tier 1 Candidates · 仅晋升或L3解锁)**")
-            cand_rows_h, _ = evaluate_candidates_pool(rec_map, rs_rank_map)
-            for cr in cand_rows_h:
+            for cr in cand_rows_ex:
                 lines.append(f"- {cr['候补标的']} [{cr['定位']}] | {cr['场内 / 权重估']} | RS20 `{cr['RS20 (排名)']}` | 10/50MA `{cr['10MA / 50MA']}` | 相关 `{cr['与主T1相关']}` | **{cr['晋升体检状态']}**")
             lines.append("\n**3. 20探头领涨 Top 5 & 垫底 Bottom 3**")
             for r in top5:
@@ -1317,7 +1384,7 @@ try:
                 horizontal=True
             )
             if st.button("🚀 生成今日战报", use_container_width=True):
-                with st.spinner("正在极速聚合全市场 20 探头、两池晋升考卷与 PD 仓位方程..."):
+                with st.spinner("正在极速聚合全市场 20 探头、三维生态分与 PD 仓位方程..."):
                     txt, lang = build_brief_payload(export_mode)
                     st.session_state["ai_brief_text"] = txt
                     st.session_state["ai_brief_lang"] = lang
@@ -1325,7 +1392,7 @@ try:
                 st.code(st.session_state["ai_brief_text"], language=st.session_state.get("ai_brief_lang", "text"))
 
     # ==============================================================================
-    # 10. 五大作战室 (前4个保持极简清爽 + 第5个为《投资宪法与AI交接中心》)
+    # 10. 五大作战室
     # ==============================================================================
     tabs = st.tabs([
         "🌊 1. 宏观总闸与上帝视角",
@@ -1339,15 +1406,14 @@ try:
     # TAB 1: 宏观总闸与上帝视角 PD 驾驶舱
     # ------------------------------------------------------------------------------
     with tabs[0]:
-        st.markdown("##### 🏛️ 上帝视角：三级水量生态与 PD 动态仓位驾驶舱")
+        st.markdown("##### 🏛️ 上帝视角：三维生态评分与 PD 动态仓位驾驶舱 (v3.1)")
         ec1, ec2, ec3, ec4 = st.columns(4)
         with ec1:
-            b_disp = f"{sum(1 for r in st.session_state['xray_records'] if r['bias_20']>=0)}/20 站上20MA" if "xray_records" in st.session_state else "点击Tab2刷新生态宽度"
-            st.markdown(f"<div class='eco-box'><div class='card-title'>📊 水量生态等级 (3日有效均量 {eco['to_3d']:.2f}T)</div><div class='card-val' style='font-size:17px;'>{eco['eco_label']}</div><div class='card-sub'>250日分位 P={eco['p_250']:.0f}% (有效 {eco['p_eff']:.0f}%) | {b_disp}</div></div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='eco-box'><div class='card-title'>📊 三维生态分 Eco={eco['eco_eff']:.0f} (3日均 {eco['to_3d']:.2f}T)</div><div class='card-val' style='font-size:17px;'>{eco['eco_label']}</div><div class='card-sub'>绝对量:{eco['s_abs']:.0f} | 250分位:{eco['p_250']:.0f} | 宽度:{eco['breadth_tag']}</div></div>", unsafe_allow_html=True)
         with ec2:
             st.markdown(f"<div class='eco-box'><div class='card-title'>⚡ 微分突变监测 (J = 今日/20日中位)</div><div class='card-val' style='font-size:17px;'>{eco['shock_tag']}</div><div class='card-sub'>乘数 K_shock={eco['k_shock']:.2f} | 总预算 R={eco['r_total']:.1f}%</div></div>", unsafe_allow_html=True)
         with ec3:
-            st.markdown(f"<div class='eco-box'><div class='card-title'>⚔️ 现役 Tier 1 ({t1_cfg['name']}) 动态仓位</div><div class='card-val' style='color:#00ffcc;'>目标 {t1_target_w:.0f}% <span style='font-size:14px;color:#aaa;'>(±8%死区)</span></div><div class='card-sub'>R1={eco['r1_budget']:.1f}% ÷ 3ATR({t1_atr3*100:.1f}%) | {t1_alive_tag}</div></div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='eco-box'><div class='card-title'>⚔️ 现役 Tier 1 ({t1_cfg['name']}) 动态仓位</div><div class='card-val' style='color:#00ffcc;'>目标 {t1_target_w:.0f}% <span style='font-size:14px;color:#aaa;'>(±8%死区)</span></div><div class='card-sub'>R1={eco['r1_budget']:.1f}% ÷ 3ATR下({t1_atr3*100:.1f}%) | {t1_alive_tag}</div></div>", unsafe_allow_html=True)
         with ec4:
             t2_disp = f"解锁 ~{t2_ref_w:.0f}% (R2={eco['r2_budget']:.1f}%)" if eco["r2_budget"] > 0 else "🔒 候补锁定 0%"
             st.markdown(f"<div class='eco-box'><div class='card-title'>🛡️ 新 Tier 1 扩容权限 & 现金后军</div><div class='card-val' style='font-size:17px;'>{t2_disp}</div><div class='card-sub'>💧 现金底线预留：<b>{cash_floor_w:.0f}%</b> (凯利硬顶: 单60%/双80%)</div></div>", unsafe_allow_html=True)
@@ -1535,7 +1601,7 @@ try:
             n_above20 = sum(1 for r in recs_cur if r["bias_20"] >= 0)
             b_ratio = (n_above20 / max(len(recs_cur), 1)) * 100.0
             b_label = "🟩 L3宽度(全面溢出)" if b_ratio > 65 else ("🟨 L2宽度(结构分化)" if b_ratio >= 35 else "🟦 L1宽度(寒冬收缩)")
-            st.info(f"🌐 **20 大行业生态宽度体检**：**{n_above20} / {len(recs_cur)} ({b_ratio:.0f}%)** 板块站上 20MA → **{b_label}**")
+            st.info(f"🌐 **20 大行业生态宽度体检**：**{n_above20} / {len(recs_cur)} ({b_ratio:.0f}%)** 板块站上 20MA → **{b_label}** *(已自动同步进 Tab 1 三维生态评分)*")
             st.dataframe(
                 apply_table_style(st.session_state["xray_df"], color_xray_cell, ['今日涨跌', '二维资金状态', '微观量价照妖镜']),
                 use_container_width=True, height=700
@@ -1570,7 +1636,7 @@ try:
         for t in sniper_tickers:
             res = analyze_etf_unified(t, base_as300, ma_period=ma_period, manual_ma_val=manual_ma.get(t), fetch_leader=True)
             if res is None:
-                sniper_rows.append({"标的": t, "数据": "❌", "场内涨跌": "-", "权重估": "-", "10MA / 20MA": "-", "50MA": "-", "3×ATR": "-", "智能VR": "-", "🔔 龙头扳机": "-", "场外15:00前时机指令": "❌ 数据不足"})
+                sniper_rows.append({"标的": t, "数据": "❌", "场内涨跌": "-", "权重估": "-", "10MA / 20MA": "-", "50MA": "-", "3ATR下": "-", "智能VR": "-", "🔔 龙头扳机": "-", "场外15:00前时机指令": "❌ 数据不足"})
             else:
                 vr_s = f"{res['vr']:.2f}*" if res['is_extrap'] else f"{res['vr']:.2f}"
                 sniper_rows.append({
@@ -1579,7 +1645,7 @@ try:
                     "权重估": res["basket_short"],
                     "10MA / 20MA": f"{res['bias_10']*100:+.1f}% / {res['bias_20']*100:+.1f}%",
                     "50MA": f"{res['bias_50']*100:+.1f}%",
-                    "3×ATR": f"{res['atr3_pct']*100:.1f}%",
+                    "3ATR下": f"{res['atr3_pct']*100:.1f}%",
                     "智能VR": vr_s, "🔔 龙头扳机": res["leader_str"],
                     "场外15:00前时机指令": res["otc_cmd"]
                 })
@@ -1598,12 +1664,12 @@ try:
 
         st.write("---")
         st.subheader("🔭 Tier 1 Candidates 晋升体检表 (未考过晋升考卷，永远 0% 仓位！)")
-        st.caption(f"当前生态：{eco['eco_label']} | 老 Tier 1 ({t1_cfg['name']}) 体检：{t1_alive_tag} | 晋升硬门槛：L3生态 + 站稳50MA + RS20进前5 + 正交(<0.65) + 真实产业质变。")
+        st.caption(f"当前生态：{eco['eco_label']} (Eco={eco['eco_eff']:.0f}) | 老 Tier 1 ({t1_cfg['name']})：{t1_alive_tag} | 晋升硬门槛：L3生态 + 站稳50MA + RS20进前5 + 正交(<0.65) + 真实产业质变。")
 
         recs_cached = st.session_state.get("xray_records", [])
         rs_rank_cached = {r["ticker"]: i + 1 for i, r in enumerate(sorted(recs_cached, key=lambda x: x["rs_20d"], reverse=True))}
         rec_map_cached = {r["ticker"]: r for r in recs_cached}
-        cand_rows_ui, _ = evaluate_candidates_pool(rec_map_cached, rs_rank_cached)
+        cand_rows_ui, _ = evaluate_candidates_pool(rec_map_cached, rs_rank_cached, eco, t1_target_w)
         if cand_rows_ui:
             cand_df_show = pd.DataFrame(cand_rows_ui).drop(columns=["入选原因与触发/证伪逻辑"])
             st.dataframe(
@@ -1617,7 +1683,7 @@ try:
 
         st.write("---")
         st.markdown("#### 🔍 单项代理标的均线 (10/20/50/200MA) 与相对沪深300 RS 双轨透视")
-        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v30")
+        audit_ticker = st.text_input("输入要深度透视的代理 ETF 代码", "159558.SZ", key="single_v31")
         if audit_ticker:
             clean_tkr = audit_ticker.strip()
             a_res = analyze_etf_unified(clean_tkr, base_as300, ma_period=200, fetch_leader=False)
@@ -1629,7 +1695,7 @@ try:
 
                 p_col1, p_col2 = st.columns(2)
                 with p_col1:
-                    st.markdown(f"##### 📈 {clean_tkr} 价格与均线 (智能VR: {vr_tag} | 3ATR: {a_res['atr3_pct']*100:.1f}%)")
+                    st.markdown(f"##### 📈 {clean_tkr} 价格与均线 (智能VR: {vr_tag} | 3ATR下: {a_res['atr3_pct']*100:.1f}%)")
                     fig_p = go.Figure()
                     fig_p.add_trace(go.Scatter(x=a_close.index[-180:], y=a_close.tail(180), name="收盘/现价", line=dict(color='#00ffcc', width=2.5)))
                     fig_p.add_trace(go.Scatter(x=a_close.index[-180:], y=a_close.rolling(10).mean().tail(180), name="10MA", line=dict(color='#FFD700', width=1.5, dash='dot')))
@@ -1736,11 +1802,11 @@ try:
     # TAB 5: 📜 投资宪法与 AI 换对话交接中心
     # ------------------------------------------------------------------------------
     with tabs[4]:
-        st.subheader("📜 投资宪法与 AI 换对话传承中心")
+        st.subheader("📜 投资宪法与 AI 换对话传承中心 (v3.1)")
         st.caption("把代码里看不见的交易哲学、政策打分标准、两池选标原因与外部协作规则固化在此；Google AI Studio 换新对话时，点下方按钮一键导出首楼交接包，3 秒 100% 恢复默契。")
 
         if st.button("🚀 一键生成《Google AI Studio 新对话冷启动交接包》(宪法 + 今日实时快照)", use_container_width=True, type="primary"):
-            with st.spinner("正在打包投资宪法、两池逻辑与今日实时 #GSMI3.0 快照..."):
+            with st.spinner("正在打包投资宪法、两池逻辑与今日实时 #GSMI3.1 快照..."):
                 compact_snap, _ = build_brief_payload("⚡ AI 极简协议版")
                 fence = "`" * 3
                 pool_md_lines = [
@@ -1751,7 +1817,7 @@ try:
                     pool_md_lines.append(f"- **{role_tag} · {c['name']} (`{c['ticker']}`)**：{c['reason']} {c['trigger_exit']}")
 
                 handover_md = "\n".join([
-                    "# 🏹 GSMI v3.0 投资宪法与新对话交接包 (请严格按此协作)",
+                    "# 🏹 GSMI v3.1 投资宪法与新对话交接包 (请严格按此协作)",
                     "",
                     "## 1. 投资者画像与 AI 协作角色",
                     "- **载体与节奏**：仅操作**场外指数/联接基金**（不持场内ETF），每天 **14:30–15:00** 做最终申赎决策；严守 **7个自然日 1.5% 惩罚性赎回费** 约束；偏好 **3个月+ 中线波段**。",
@@ -1764,11 +1830,11 @@ try:
                     "- **③ 股价与水位在哪 (3.0分)**：缩量地量冰点 vs 盘中/前期已抢跑透支。",
                     "- **历史校准锚**：`8.0/10` = 2026.11.27 国常会(三个第一次+国家队兜底+1.22T冰点→引爆2.02T放量不回头)；`6.8/10` = 2026.12.7 政治局会议(强延续偏暖但无超常规发钱新词→缩量震荡)。**硬门槛：`≥ 8.0 分` 才足以触发缩量市直接放量不回头的 30% 例外！**",
                     "",
-                    "## 3. 《上帝视角 · 三级水量 + PD 动态仓位 + 两池宪法》",
-                    f"- **自适应水量分界**：用近 250 日有效成交额滚动分位数 `P`（暴跌日量能×0.6折算）+ 突变微分 `J=今日/20日中位` + 20探头站上20MA宽度。",
-                    f"  - `L1 (<P30)`：枯水冻结开新仓；`L2 (P30~P70)`：单核真龙，**仅做唯一现役 Tier 1**（基准预算 R1={r_max_l2:.1f}% → 约50%仓位）；`L3 (P70~P92)`：增量溢出，总预算扩至 R_total={r_max_l3:.1f}%；`>P92`：天量狂热倒勾反向呼气。",
-                    "- **PD 突变处理**：底部真阳起爆(`P<50, J≥1.35, 涨≥1.5%`)→`P+20`破格加速；恐慌暴跌放量(`J≥1.25, 大跌`)→`×0.65`熔断刹车；高位天量滞涨(`P>80, J≥1.45`)→`×0.75`呼气。",
-                    "- **仓位总方程**：`W = min(R(P_eff) × K_shock / (3×ATR14), 硬顶)`。单一Tier 1凯利硬顶 `60%`，正交双Tier 1(`corr<0.65`)联合硬顶 `80%`，同源双Tier 1(`corr≥0.70`)共享 `60%` 硬顶；执行 **`±8%` 场外调仓死区**。",
+                    "## 3. 《上帝视角 · 三维生态分 + PD 动态仓位 + 两池宪法》",
+                    "- **三维生态分 `Eco_Score (0-100)`**：`40% 现代绝对水量锚(1.15T→2.65T)` + `30% 纯净A股250日分位` + `30% 20探头站上20MA宽度`（暴跌日量能×0.6折算）。",
+                    f"  - `L1 (<30)`：枯水冻结开新仓；`L2 (30~70)`：单核真龙，**仅做唯一现役 Tier 1**（基准预算 R1={r_max_l2:.1f}% → 约50%仓位）；`L3 (70~92)`：增量溢出，总预算扩至 R_total={r_max_l3:.1f}%；`>92`：天量狂热倒勾反向呼气。",
+                    "- **PD 突变处理**：底部真阳起爆(`Eco<55, J≥1.35, 涨≥1.5%`)→`Eco+20`破格加速；恐慌暴跌放量(`J≥1.25, 大跌`)→`×0.65`熔断刹车；高位天量滞涨(`Eco>80, J≥1.45`)→`×0.75`呼气。",
+                    "- **仓位总方程**：`W = min(R(Eco_eff) × K_shock / (3×ATR_down), 硬顶)`，其中 `3×ATR_down` 为近60日剔除>+3.5%暴涨阳线后的中位波幅×3（夹逼8%~14%，防涨停自残仓位）。单一Tier 1凯利硬顶 `60%`，正交双Tier 1(`corr<0.65`)联合硬顶 `80%`，同源双Tier 1(`corr≥0.70`)共享 `60%`；执行 **`±8%` 场外调仓死区**。",
                     "- **两池晋升铁律（废弃模糊 Tier 2！）**：候补池永远 `0%` 仓位，绝不因大盘到 L3 就硬买半成品！仅当 Candidate 发生**真实产业/政策/财报质变 + 站稳50MA + RS20进前5**晋升为“新 Tier 1”时才扩仓（须先检验老 Tier 1 存活完好；若老 Tier 1 破位则是新老更替而非扩仓；纯放水普涨L3绝不硬造假主线）。",
                     "",
                     "## 4. 当前现役正兵 & 候补池入选逻辑与开关",
@@ -1780,7 +1846,7 @@ try:
                     "3. **全球宏观旁证**：美联储/日央行议息、WTI油价与全球PMI、美国非农/CPI。",
                     "4. **全球 AI 产业三把风向标**：杰文斯悖论(Token总增速 vs 降价)、云巨头 FCF 拐点、AI for Science(新药三期临床/记忆与可靠性架构破壁)。",
                     "",
-                    "## 6. 今日最新工具快照 (#GSMI3.0)",
+                    "## 6. 今日最新工具快照 (#GSMI3.1)",
                     f"{fence}text",
                     compact_snap,
                     fence,
@@ -1806,9 +1872,9 @@ try:
               * **结论**：只有 **`≥ 8.0 分`** 的核弹级事件，才能打破缩量惯性触发 30% 不回头例外！
 
             ---
-            ### 🏛️ 二、上帝视角 PD 仓位与两池铁律
-            * **总控方程**：`W = min( R(P_eff) × K_shock / (3×ATR14), 凯利硬顶 )`
-            * **四段水量演化**：`L1 (<P30)` 枯水冻结 → `L2 (P30~P70)` 单核唯一 Tier 1 → `L3 (P70~P92)` 解锁正交新 Tier 1 → `>P92` 天量反身性倒勾呼气。
+            ### 🏛️ 二、上帝视角三维生态与 PD 仓位铁律 (v3.1)
+            * **三维生态分 `Eco_Score`**：`40% 绝对现代水量(1.15T→2.65T)` + `30% 纯净A股250日分位` + `30% 行业宽度(站上20MA占比)`。
+            * **总控方程**：`W = min( R(Eco_eff) × K_shock / (3×ATR_down), 凯利硬顶 )` *(下行波幅剔除>+3.5%暴涨阳线，夹逼8%~14%)*。
             * **两池铁律（废弃模糊 Tier 2）**：
               1. 候补池永远 **`0%` 仓位**，绝不因大盘到 L3 就买未证明自己的半成品；
               2. 仅当 Candidate 发生 **真实产业/政策/财报质变 + 站稳 50MA + RS20 进前 5** 晋升为“新 Tier 1”才扩仓；
@@ -1840,4 +1906,4 @@ except Exception as e:
     st.error(f"系统运行中发生错误: {e}")
 
 st.markdown("---")
-st.caption("🏹 GSMI Dual-Core v3.0 | 上帝视角三级水量 · PD动态仓位 · 两池晋升考卷 · 投资宪法与一键AI传承")
+st.caption("🏹 GSMI Dual-Core v3.1 | 三维生态分 · 下行3ATR风控 · 两池晋升考卷 · 投资宪法与一键AI传承")
