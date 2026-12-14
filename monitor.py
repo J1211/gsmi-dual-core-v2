@@ -498,52 +498,86 @@ def get_cn_turnover_live_split():
         pass
     return None, None, None
 
+def _fetch_em_index_amt_trillion(secid, lmt=350):
+    try:
+        r = requests.get(
+            "https://push2his.eastmoney.com/api/qt/stock/kline/get",
+            params={
+                "secid": secid, "fields1": "f1,f3", "fields2": "f51,f57",
+                "klt": "101", "fqt": "0", "end": "20500101", "lmt": str(lmt)
+            },
+            headers={"User-Agent": TX_HEADERS["User-Agent"], "Referer": "https://quote.eastmoney.com/"},
+            timeout=4.5
+        )
+        klines = (r.json().get("data") or {}).get("klines") or [] if r.status_code == 200 else []
+        if not klines:
+            return pd.Series(dtype="float64")
+        rows = [line.split(",") for line in klines if "," in line]
+        s = pd.Series(
+            [float(x[1]) / 1e12 for x in rows],
+            index=pd.to_datetime([x[0] for x in rows])
+        ).sort_index()
+        return s[s > 0]
+    except Exception:
+        return pd.Series(dtype="float64")
+
 def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
     sh_qt, sz_qt, live_src = get_cn_turnover_live_split()
+
+    # 1. 首选：东财原生指数成交额（历史零缩放误差，彻底免疫盘中K线滞后）
+    em_sh = _fetch_em_index_amt_trillion("1.000001", lmt=350)
+    em_sz = _fetch_em_index_amt_trillion("0.399001", lmt=350)
+    common_em = em_sh.index.intersection(em_sz.index)
+    if len(common_em) > 30:
+        s_total = (em_sh.loc[common_em] + em_sz.loc[common_em]).copy()
+        if sh_qt and sz_qt:
+            q_dt = sh_qt["date"]
+            live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
+            mult_live, is_ext_live = get_intraday_multiplier(q_dt, is_cn_market=True)
+            s_total.loc[q_dt] = round(live_raw * mult_live, 2) if is_ext_live else round(live_raw, 2)
+            s_total = s_total.sort_index()
+            tag = f"✅(EM+{live_src}{'_U' if is_ext_live else '_Close'})"
+        else:
+            tag = "✅(EM_Daily)"
+        return s_total.reindex(index_dates).ffill().bfill().round(2), tag
+
+    # 2. 备用：腾讯K线兜底（严格剔除今日未收盘柱，绝不用盘中 iloc[-1] 放大历史）
     sh_df = fetch_tx_kline("sh000001", count=350, adjust="", retries=2)
     sz_df = fetch_tx_kline("sz399001", count=350, adjust="", retries=2)
-
     if sh_qt and sz_qt and not sh_df.empty and not sz_df.empty:
+        q_dt = sh_qt["date"]
         common = sh_df.index.intersection(sz_df.index)
-        if len(common) > 30:
-            sh_p = (sh_df.loc[common, "Close"] * sh_df.loc[common, "Volume"]).replace(0, np.nan).ffill()
-            sz_p = (sz_df.loc[common, "Close"] * sz_df.loc[common, "Volume"]).replace(0, np.nan).ffill()
-            sh_amt_live, sz_amt_live = sh_qt["amt_wan"] / 1e8, sz_qt["amt_wan"] / 1e8
-            q_dt = sh_qt["date"]
+        hist_idx = common[common < q_dt]
+        if len(hist_idx) > 30:
+            sh_p = (sh_df.loc[hist_idx, "Close"] * sh_df.loc[hist_idx, "Volume"]).replace(0, np.nan).ffill()
+            sz_p = (sz_df.loc[hist_idx, "Close"] * sz_df.loc[hist_idx, "Volume"]).replace(0, np.nan).ffill()
+            live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
+            mult_live, is_ext_live = get_intraday_multiplier(q_dt, is_cn_market=True)
+            est_today = round(live_raw * mult_live, 2) if is_ext_live else round(live_raw, 2)
+            sh_est = (sh_qt["amt_wan"] / 1e8) * (mult_live if is_ext_live else 1.0)
+            sz_est = (sz_qt["amt_wan"] / 1e8) * (mult_live if is_ext_live else 1.0)
+            s_hist = sh_p * (sh_est / (float(sh_p.iloc[-1]) + 1e-12)) + sz_p * (sz_est / (float(sz_p.iloc[-1]) + 1e-12))
+            s_hist.loc[q_dt] = est_today
+            tag = f"✅({live_src}_HistFix_{'U' if is_ext_live else 'Close'})"
+            return s_hist.sort_index().reindex(index_dates).ffill().bfill().round(2), tag
 
-            if common[-1] == q_dt:
-                s_total = sh_p * (sh_amt_live / (float(sh_p.iloc[-1]) + 1e-12)) + sz_p * (sz_amt_live / (float(sz_p.iloc[-1]) + 1e-12))
-            else:
-                mult_tmp, is_ext_tmp = get_intraday_multiplier(q_dt, is_cn_market=True)
-                sh_est = sh_amt_live * mult_tmp if is_ext_tmp else sh_amt_live
-                sz_est = sz_amt_live * mult_tmp if is_ext_tmp else sz_amt_live
-                s_total = sh_p * (sh_est / (float(sh_p.iloc[-1]) + 1e-12)) + sz_p * (sz_est / (float(sz_p.iloc[-1]) + 1e-12))
-                s_total.loc[q_dt] = sh_amt_live + sz_amt_live
-
-            mult_live, is_ext_live = get_intraday_multiplier(s_total.index[-1], is_cn_market=True)
-            if is_ext_live:
-                s_total.iloc[-1] = float(s_total.iloc[-1]) * mult_live
-                tag = f"✅({live_src}_Real_U)"
-            else:
-                tag = f"✅({live_src}_Real_Close)"
-            return s_total.reindex(index_dates).ffill().bfill().round(2), tag
-
+    # 3. 终极兜底：同样剥离今日柱，防止 510300 盘中缩量误放大历史
     if sh_qt and sz_qt:
+        q_dt = sh_qt["date"]
         live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
-        mult_live, is_ext_live = get_intraday_multiplier(sh_qt["date"], is_cn_market=True)
+        mult_live, is_ext_live = get_intraday_multiplier(q_dt, is_cn_market=True)
         est_amt = round(live_raw * mult_live, 2) if is_ext_live else round(live_raw, 2)
-
         if fallback_amt_300 is not None and fallback_amt_300.dropna().nunique() > 30:
             fb_s = fallback_amt_300.ffill().bfill()
-            last_fb = float(fb_s.iloc[-1])
-            if last_fb > 0:
-                shaped = (fb_s * (est_amt / last_fb)).clip(0.8, 3.8).round(2)
-                return shaped, f"⚠️({live_src}_Live+300Shape)"
-
+            fb_hist = fb_s[fb_s.index < q_dt]
+            if not fb_hist.empty and float(fb_hist.iloc[-1]) > 0:
+                shaped = (fb_hist * (est_amt / float(fb_hist.iloc[-1]))).clip(0.8, 3.2)
+                shaped.loc[q_dt] = est_amt
+                return shaped.sort_index().reindex(index_dates).ffill().bfill().round(2), f"⚠️({live_src}_Live+300Fix)"
         return pd.Series(est_amt, index=index_dates), f"⚠️({live_src}_LiveOnly)"
 
     return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"
-
+    
 # ==============================================================================
 # 5. 统一微观量价与时机信号引擎
 # ==============================================================================
