@@ -521,10 +521,30 @@ def _fetch_em_index_amt_trillion(secid, lmt=350):
     except Exception:
         return pd.Series(dtype="float64")
 
+def _fetch_sina_index_kline(sym, count=320):
+    try:
+        r = requests.get(
+            "https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData",
+            params={"symbol": sym, "scale": "240", "ma": "no", "datalen": str(count)},
+            headers={"User-Agent": TX_HEADERS["User-Agent"], "Referer": "https://finance.sina.com.cn/"},
+            timeout=5
+        )
+        data = r.json() if r.status_code == 200 else []
+        if not isinstance(data, list) or len(data) < 30:
+            return pd.DataFrame()
+        df = pd.DataFrame(data)
+        df["Date"] = pd.to_datetime(df["day"], errors="coerce")
+        df = df.dropna(subset=["Date"]).set_index("Date").sort_index()
+        for col in ["close", "volume"]:
+            df[col] = pd.to_numeric(df[col], errors="coerce").astype(float)
+        return df.rename(columns={"close": "Close", "volume": "Volume"})[["Close", "Volume"]]
+    except Exception:
+        return pd.DataFrame()
+
 def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
     sh_qt, sz_qt, live_src = get_cn_turnover_live_split()
 
-    # 1. 首选：东财原生指数成交额（历史零缩放误差，彻底免疫盘中K线滞后）
+    # 1. 首选：东财原生指数成交额（历史零缩放误差）
     em_sh = _fetch_em_index_amt_trillion("1.000001", lmt=350)
     em_sz = _fetch_em_index_amt_trillion("0.399001", lmt=350)
     common_em = em_sh.index.intersection(em_sz.index)
@@ -541,9 +561,15 @@ def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
             tag = "✅(EM_Daily)"
         return s_total.reindex(index_dates).ffill().bfill().round(2), tag
 
-    # 2. 备用：腾讯K线兜底（严格剔除今日未收盘柱，绝不用盘中 iloc[-1] 放大历史）
-    sh_df = fetch_tx_kline("sh000001", count=350, adjust="", retries=2)
-    sz_df = fetch_tx_kline("sz399001", count=350, adjust="", retries=2)
+    # 2. 备用：腾讯(320+qfq) -> 新浪指数K线（严格剔除盘中柱，绝不拿未收盘柱放大历史）
+    sh_df = fetch_tx_kline("sh000001", count=320, adjust="qfq", retries=2)
+    sz_df = fetch_tx_kline("sz399001", count=320, adjust="qfq", retries=2)
+    hist_src = "TX"
+    if sh_df.empty or sz_df.empty:
+        sh_df = _fetch_sina_index_kline("sh000001", count=320)
+        sz_df = _fetch_sina_index_kline("sz399001", count=320)
+        hist_src = "Sina"
+
     if sh_qt and sz_qt and not sh_df.empty and not sz_df.empty:
         q_dt = sh_qt["date"]
         common = sh_df.index.intersection(sz_df.index)
@@ -554,14 +580,27 @@ def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
             live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
             mult_live, is_ext_live = get_intraday_multiplier(q_dt, is_cn_market=True)
             est_today = round(live_raw * mult_live, 2) if is_ext_live else round(live_raw, 2)
+
             sh_est = (sh_qt["amt_wan"] / 1e8) * (mult_live if is_ext_live else 1.0)
             sz_est = (sz_qt["amt_wan"] / 1e8) * (mult_live if is_ext_live else 1.0)
-            s_hist = sh_p * (sh_est / (float(sh_p.iloc[-1]) + 1e-12)) + sz_p * (sz_est / (float(sz_p.iloc[-1]) + 1e-12))
+
+            # 同源腾讯且有实时量能时，用今日自身量价比例校准，保留今日与昨日的真实量能增减差
+            sh_ref_pv = float(sh_p.iloc[-1])
+            sz_ref_pv = float(sz_p.iloc[-1])
+            if live_src == "TX" and hist_src == "TX" and sh_qt.get("volume", 0) > 0 and sz_qt.get("volume", 0) > 0:
+                sh_v_est = sh_qt["volume"] * (mult_live if is_ext_live else 1.0)
+                sz_v_est = sz_qt["volume"] * (mult_live if is_ext_live else 1.0)
+                if 0.15 <= (sh_v_est / (float(sh_df.loc[hist_idx[-1], "Volume"]) + 1e-9)) <= 6.0:
+                    sh_ref_pv = sh_qt["close"] * sh_v_est
+                if 0.15 <= (sz_v_est / (float(sz_df.loc[hist_idx[-1], "Volume"]) + 1e-9)) <= 6.0:
+                    sz_ref_pv = sz_qt["close"] * sz_v_est
+
+            s_hist = sh_p * (sh_est / (sh_ref_pv + 1e-12)) + sz_p * (sz_est / (sz_ref_pv + 1e-12))
             s_hist.loc[q_dt] = est_today
-            tag = f"✅({live_src}_HistFix_{'U' if is_ext_live else 'Close'})"
+            tag = f"✅({live_src}+{hist_src}Hist_{'U' if is_ext_live else 'Close'})"
             return s_hist.sort_index().reindex(index_dates).ffill().bfill().round(2), tag
 
-    # 3. 终极兜底：同样剥离今日柱，防止 510300 盘中缩量误放大历史
+    # 3. 终极兜底：同样剥离今日柱，用昨日已收盘 510300 波形锚定
     if sh_qt and sz_qt:
         q_dt = sh_qt["date"]
         live_raw = (sh_qt["amt_wan"] + sz_qt["amt_wan"]) / 1e8
@@ -576,8 +615,7 @@ def build_real_cn_turnover_series(index_dates, fallback_amt_300=None):
                 return shaped.sort_index().reindex(index_dates).ffill().bfill().round(2), f"⚠️({live_src}_Live+300Fix)"
         return pd.Series(est_amt, index=index_dates), f"⚠️({live_src}_LiveOnly)"
 
-    return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"
-    
+    return pd.Series(np.nan, index=index_dates), "❌(Fallback_4ETF)"    
 # ==============================================================================
 # 5. 统一微观量价与时机信号引擎
 # ==============================================================================
